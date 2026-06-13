@@ -1,0 +1,400 @@
+import { useEffect, useMemo, useState } from 'react';
+import { Database, RefreshCw, Settings, Sparkles, Zap } from 'lucide-react';
+import { apiClient } from '../api/client';
+import {
+  fallbackConfig,
+  fallbackFinished,
+  fallbackGeneratedCopy,
+  fallbackMaterials,
+  fallbackTopics
+} from '../data/demo';
+import { getVisibleCopywritingMaterials } from '../utils/materialFilters';
+import type {
+  ComposerState,
+  ConfigStatus,
+  FinishedPost,
+  GeneratedCopy,
+  MaterialSearchResponse,
+  MaterialOut,
+  Platform,
+  SafetyReport,
+  TopicSuggestion
+} from '../types';
+import { FinishedCopyRail } from './FinishedCopyRail';
+import { MaterialRadar } from './MaterialRadar';
+import { ResultQualityPanel } from './ResultQualityPanel';
+import { SettingsDrawer } from './SettingsDrawer';
+import { TaskComposer } from './TaskComposer';
+
+const defaultComposer: ComposerState = {
+  platform: '小红书',
+  topic: 'AI到底能帮助人们做哪些工作',
+  wordCount: 450,
+  persona: '专业但说人话的新媒体内容作者',
+  tone: '年轻、犀利、种草、高转化',
+  forbiddenWords: '百分百, 必爆, 保证转化',
+  seed: ''
+};
+
+const MATERIAL_SEARCH_LIMIT = 50;
+const MATERIAL_SEARCH_LIMIT_STEP = 50;
+const MATERIAL_SEARCH_LIMIT_MAX = 200;
+const AUTO_CONTEXT_MATERIAL_LIMIT = 5;
+const initialMaterials = getVisibleCopywritingMaterials(fallbackMaterials);
+const initialSearchMeta: Omit<MaterialSearchResponse, 'items'> = {
+  total: initialMaterials.length,
+  limit: initialMaterials.length,
+  query: '',
+  search_query: '',
+  search_intent: {
+    original_query: '',
+    interpreted_as: '',
+    expanded_terms: [],
+    source: 'none' as const
+  }
+};
+
+function parseForbiddenWords(value: string) {
+  return value
+    .split(/[,\n，、]+/)
+    .map((item) => item.trim())
+    .filter(Boolean);
+}
+
+export function AppShell() {
+  const [config, setConfig] = useState<ConfigStatus>(fallbackConfig);
+  const [materials, setMaterials] = useState<MaterialOut[]>(initialMaterials);
+  const [topics, setTopics] = useState<TopicSuggestion[]>(fallbackTopics);
+  const [finished, setFinished] = useState<FinishedPost[]>(fallbackFinished);
+  const [selectedMaterialIds, setSelectedMaterialIds] = useState<number[]>([]);
+  const [selectedMaterialLookup, setSelectedMaterialLookup] = useState<Record<number, MaterialOut>>(() =>
+    Object.fromEntries(initialMaterials.map((item) => [item.id, item]))
+  );
+  const [materialSearchMeta, setMaterialSearchMeta] = useState(initialSearchMeta);
+  const [composer, setComposer] = useState<ComposerState>(defaultComposer);
+  const [result, setResult] = useState<GeneratedCopy>(fallbackGeneratedCopy);
+  const [notice, setNotice] = useState('已加载演示工作台，启动后端后会自动连接真实数据。');
+  const [isSyncing, setIsSyncing] = useState(false);
+  const [isSuggesting, setIsSuggesting] = useState(false);
+  const [isGenerating, setIsGenerating] = useState(false);
+  const [isChecking, setIsChecking] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [backendOnline, setBackendOnline] = useState(false);
+
+  const selectedMaterials = useMemo(
+    () => selectedMaterialIds.map((id) => selectedMaterialLookup[id]).filter((item): item is MaterialOut => Boolean(item)),
+    [selectedMaterialIds, selectedMaterialLookup]
+  );
+  const visibleSelectedMaterialIds = useMemo(() => selectedMaterials.map((material) => material.id), [selectedMaterials]);
+
+  useEffect(() => {
+    void bootstrap();
+  }, []);
+
+  function rememberMaterials(nextMaterials: MaterialOut[]) {
+    setSelectedMaterialLookup((current) => {
+      const next = { ...current };
+      nextMaterials.forEach((material) => {
+        next[material.id] = material;
+      });
+      return next;
+    });
+  }
+
+  function applyMaterialSearch(response: MaterialSearchResponse) {
+    const visibleMaterials = getVisibleCopywritingMaterials(response.items);
+    setMaterials(visibleMaterials);
+    rememberMaterials(visibleMaterials);
+    setMaterialSearchMeta({
+      total: response.total,
+      limit: response.limit,
+      query: response.query,
+      search_query: response.search_query,
+      search_intent: response.search_intent
+    });
+    return visibleMaterials;
+  }
+
+  async function bootstrap() {
+    try {
+      await apiClient.health();
+      setBackendOnline(true);
+      const [status, loadedMaterials, loadedFinished] = await Promise.all([
+        apiClient.getConfigStatus(),
+        apiClient.searchMaterials({ limit: MATERIAL_SEARCH_LIMIT }),
+        apiClient.getFinished()
+      ]);
+      setConfig(status);
+      applyMaterialSearch(loadedMaterials);
+      setSelectedMaterialIds([]);
+      if (loadedFinished.length) {
+        setFinished(loadedFinished);
+      }
+      setNotice(status.obsidian_vault_exists ? '后端已连接，可以同步素材库。' : '后端已连接，但素材库路径还不存在。');
+    } catch {
+      setBackendOnline(false);
+      setNotice('后端未连接，当前展示演示数据。启动 FastAPI 后即可接入真实素材和模型。');
+    }
+  }
+
+  async function handleSearch(query: string, category: string, limit = MATERIAL_SEARCH_LIMIT) {
+    if (!backendOnline) {
+      const filtered = fallbackMaterials.filter((item) => {
+        const text = `${item.title}${item.summary}${item.tags.join('')}`;
+        return (!query || text.includes(query)) && (!category || item.category === category);
+      });
+      const visibleMaterials = getVisibleCopywritingMaterials(filtered.length ? filtered : fallbackMaterials);
+      setMaterials(visibleMaterials);
+      rememberMaterials(visibleMaterials);
+      setMaterialSearchMeta({
+        total: visibleMaterials.length,
+        limit: visibleMaterials.length,
+        query,
+        search_query: query,
+        search_intent: {
+          original_query: query,
+          interpreted_as: query,
+          expanded_terms: query ? [query] : [],
+          source: query ? 'local-fallback' : 'none'
+        }
+      });
+      return;
+    }
+    const loaded = await apiClient.searchMaterials({ q: query, category, limit });
+    applyMaterialSearch(loaded);
+  }
+
+  async function handleSync() {
+    setIsSyncing(true);
+    try {
+      const sync = await apiClient.syncMaterials();
+      const loaded = await apiClient.searchMaterials({ limit: MATERIAL_SEARCH_LIMIT });
+      const visibleMaterials = loaded.items.length ? applyMaterialSearch(loaded) : getVisibleCopywritingMaterials(fallbackMaterials);
+      if (!loaded.items.length) {
+        setMaterials(visibleMaterials);
+        rememberMaterials(visibleMaterials);
+        setMaterialSearchMeta({
+          total: visibleMaterials.length,
+          limit: visibleMaterials.length,
+          query: '',
+          search_query: '',
+          search_intent: {
+            original_query: '',
+            interpreted_as: '',
+            expanded_terms: [],
+            source: 'none'
+          }
+        });
+      }
+      setNotice(`素材同步完成：扫描 ${sync.scanned_files}，新增 ${sync.created}，更新 ${sync.updated}。`);
+    } catch (error) {
+      setNotice(error instanceof Error ? `同步失败：${error.message}` : '同步失败，请检查后端。');
+    } finally {
+      setIsSyncing(false);
+    }
+  }
+
+  async function handleSuggest() {
+    setIsSuggesting(true);
+    try {
+      const nextTopics = backendOnline
+        ? await apiClient.suggestTopics({ seed: composer.topic, platform: composer.platform, limit: 3 })
+        : fallbackTopics;
+      setTopics(nextTopics);
+      const seedLabel = composer.topic.trim() || '当前选题';
+      const usedFallback = nextTopics.some((topic) => topic.source === 'local-fallback');
+      setNotice(
+        usedFallback
+          ? `中转站暂时不可用，已根据「${seedLabel}」用本地兜底生成 ${nextTopics.length} 个选题。`
+          : `已根据「${seedLabel}」生成 ${nextTopics.length} 个可用选题。`
+      );
+    } catch (error) {
+      setTopics(fallbackTopics);
+      setNotice(error instanceof Error ? `选题推荐失败：${error.message}` : '选题推荐失败。');
+    } finally {
+      setIsSuggesting(false);
+    }
+  }
+
+  async function handleGenerate() {
+    if (!composer.topic.trim()) {
+      setNotice('请先填写选题。');
+      return;
+    }
+
+    setIsGenerating(true);
+    try {
+      const payload = {
+        platform: composer.platform,
+        topic: composer.topic,
+        word_count: composer.wordCount,
+        persona: composer.persona,
+        tone: composer.tone,
+        forbidden_words: parseForbiddenWords(composer.forbiddenWords),
+        material_ids: visibleSelectedMaterialIds,
+        seed: composer.seed
+      };
+      const generated = backendOnline ? await apiClient.generateCopy(payload) : fallbackGeneratedCopy;
+      setResult(generated);
+      setNotice(`文案已生成，质检分 ${generated.quality.score}。`);
+    } catch (error) {
+      setResult(fallbackGeneratedCopy);
+      setNotice(error instanceof Error ? `生成失败，已回退演示结果：${error.message}` : '生成失败，已回退演示结果。');
+    } finally {
+      setIsGenerating(false);
+    }
+  }
+
+  async function handleCheck() {
+    setIsChecking(true);
+    try {
+      const quality: SafetyReport = backendOnline
+        ? await apiClient.checkCopy(result.body, result.platform, parseForbiddenWords(composer.forbiddenWords))
+        : result.quality;
+      setResult({ ...result, quality });
+      setNotice(`质检完成：${quality.risk_level}风险，得分 ${quality.score}。`);
+    } catch (error) {
+      setNotice(error instanceof Error ? `质检失败：${error.message}` : '质检失败。');
+    } finally {
+      setIsChecking(false);
+    }
+  }
+
+  async function handleSave() {
+    setIsSaving(true);
+    try {
+      const payload = {
+        title: result.title,
+        body: result.body,
+        platform: result.platform,
+        score: result.quality.score,
+        risk_level: result.quality.risk_level,
+        tags: result.tags,
+        source: '结果与质检',
+        generation_id: result.id || null
+      };
+      const saved = backendOnline
+        ? await apiClient.saveFinished(payload)
+        : { ...payload, id: Date.now(), created_at: new Date().toISOString() };
+      setFinished((items) => [saved, ...items.filter((item) => item.id !== saved.id)].slice(0, 20));
+      setNotice('已保存到成品文案库。');
+    } catch (error) {
+      setNotice(error instanceof Error ? `保存失败：${error.message}` : '保存失败。');
+    } finally {
+      setIsSaving(false);
+    }
+  }
+
+  function toggleMaterial(material: MaterialOut) {
+    rememberMaterials([material]);
+    setSelectedMaterialIds((ids) =>
+      ids.includes(material.id) ? ids.filter((item) => item !== material.id) : [...ids, material.id]
+    );
+  }
+
+  function selectTopMaterials(count = 5) {
+    const nextMaterials = materials.slice(0, count);
+    if (!nextMaterials.length) {
+      setNotice('当前没有可引用素材。');
+      return;
+    }
+    rememberMaterials(nextMaterials);
+    setSelectedMaterialIds(nextMaterials.map((item) => item.id));
+    setNotice(`已引用当前最相关的 ${nextMaterials.length} 条素材。`);
+  }
+
+  function applyTopic(topic: TopicSuggestion) {
+    setComposer((current) => ({ ...current, topic: topic.title, seed: topic.prompt, platform: topic.platform as Platform }));
+    setNotice(`已套用选题：${topic.title}`);
+  }
+
+  function handleComposerChange(nextComposer: ComposerState) {
+    setComposer(nextComposer);
+  }
+
+  function handleTopicChange(topic: string) {
+    setComposer((current) => ({ ...current, topic, seed: '' }));
+  }
+
+  return (
+    <div className="app-shell">
+      <header className="topbar">
+        <div className="brand">
+          <div className="brand-mark">
+            <Zap size={20} />
+          </div>
+          <div>
+            <h1>爆款文案工作台</h1>
+            <p>通用选题 · Obsidian 素材驱动</p>
+          </div>
+        </div>
+
+        <div className="status-strip">
+          <span className="status-chip hot">
+            <Database size={15} />
+            素材 {materials.length} 条
+          </span>
+          <span className="status-chip ai">
+            <Sparkles size={15} />
+            {config.openai_model}
+          </span>
+          <span className={`status-chip ${backendOnline ? 'success' : 'warning'}`}>
+            {backendOnline ? '后端在线' : '演示模式'}
+          </span>
+        </div>
+
+        <div className="topbar-actions">
+          <button className="icon-text-button" onClick={handleSync} disabled={isSyncing}>
+            <RefreshCw size={16} className={isSyncing ? 'spin' : ''} />
+            同步
+          </button>
+          <button className="icon-button" onClick={() => setSettingsOpen(true)} aria-label="打开设置">
+            <Settings size={18} />
+          </button>
+        </div>
+      </header>
+
+      <main className="workspace">
+        <MaterialRadar
+          materials={materials}
+          selectedIds={visibleSelectedMaterialIds}
+          selectedMaterials={selectedMaterials}
+          autoSelectLimit={AUTO_CONTEXT_MATERIAL_LIMIT}
+          searchMeta={materialSearchMeta}
+          searchLimitStep={MATERIAL_SEARCH_LIMIT_STEP}
+          maxSearchLimit={MATERIAL_SEARCH_LIMIT_MAX}
+          isSyncing={isSyncing}
+          onSearch={handleSearch}
+          onSelectTop={selectTopMaterials}
+          onSync={handleSync}
+          onToggle={toggleMaterial}
+        />
+        <TaskComposer
+          composer={composer}
+          topics={topics}
+          selectedMaterialCount={selectedMaterials.length}
+          autoSelectLimit={AUTO_CONTEXT_MATERIAL_LIMIT}
+          isSuggesting={isSuggesting}
+          isGenerating={isGenerating}
+          onChange={handleComposerChange}
+          onTopicChange={handleTopicChange}
+          onSuggest={handleSuggest}
+          onApplyTopic={applyTopic}
+          onGenerate={handleGenerate}
+        />
+        <ResultQualityPanel
+          result={result}
+          targetWordCount={composer.wordCount}
+          isChecking={isChecking}
+          isSaving={isSaving}
+          onCheck={handleCheck}
+          onSave={handleSave}
+        />
+      </main>
+
+      <FinishedCopyRail finished={finished} notice={notice} />
+      <SettingsDrawer config={config} open={settingsOpen} onClose={() => setSettingsOpen(false)} />
+    </div>
+  );
+}

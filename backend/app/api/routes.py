@@ -1,0 +1,263 @@
+from __future__ import annotations
+
+import json
+from datetime import datetime
+
+from fastapi import APIRouter, Depends, HTTPException, Query
+from sqlalchemy.orm import Session
+
+from app.core.config import get_settings
+from app.db import get_db
+from app.models import FinishedPost, Generation
+from app.schemas import (
+    ConfigStatus,
+    CopyCheckRequest,
+    CopyGenerateRequest,
+    FinishedPostIn,
+    FinishedPostOut,
+    GeneratedCopy,
+    MaterialOut,
+    MaterialSearchResponse,
+    MaterialSourceStatus,
+    SafetyReport,
+    SyncResult,
+    TopicSuggestRequest,
+    TopicSuggestion,
+)
+from app.services.llm_service import generate_copy, rewrite_search_intent, suggest_topics
+from app.services.material_service import (
+    get_context_materials,
+    material_to_out,
+    search_materials_with_total,
+    sync_materials,
+)
+from app.services.safety_service import check_copy_safety
+
+
+router = APIRouter()
+
+
+def _loads_list(value: str) -> list[str]:
+    try:
+        data = json.loads(value or "[]")
+        if isinstance(data, list):
+            return [str(item) for item in data]
+    except json.JSONDecodeError:
+        pass
+    return []
+
+
+def _query_from_intent(original_query: str, expanded_terms: list[str]) -> str:
+    terms = expanded_terms or ([original_query] if original_query.strip() else [])
+    return " ".join(term for term in terms if term.strip())
+
+
+def _generation_source_fields(
+    *,
+    model: str,
+    materials: list[MaterialOut],
+    openai_configured: bool,
+    generation_note: str = "",
+) -> dict[str, object]:
+    material_count = len(materials)
+    uses_model = model != "local-fallback"
+
+    if uses_model and material_count:
+        generation_mode = "local-plus-model"
+        ai_connection_status = "connected"
+        default_note = f"已连接大模型 {model}，并引用 {material_count} 条本地知识库素材。"
+    elif uses_model:
+        generation_mode = "model-only"
+        ai_connection_status = "connected"
+        default_note = f"已连接大模型 {model}，本次没有引用本地知识库素材。"
+    else:
+        generation_mode = "local-only"
+        ai_connection_status = "api-error" if openai_configured else "not-configured"
+        default_note = (
+            "大模型接口调用失败，已使用本地知识库兜底生成。"
+            if openai_configured
+            else "未配置大模型接口，已使用本地知识库兜底生成。"
+        )
+
+    return {
+        "generation_mode": generation_mode,
+        "ai_connection_status": ai_connection_status,
+        "material_count": material_count,
+        "generation_note": generation_note or default_note,
+    }
+
+
+def _generation_to_out(
+    generation: Generation,
+    materials: list[MaterialOut],
+    generation_note: str = "",
+) -> GeneratedCopy:
+    settings = get_settings()
+    source_fields = _generation_source_fields(
+        model=generation.model,
+        materials=materials,
+        openai_configured=settings.openai_configured,
+        generation_note=generation_note,
+    )
+    return GeneratedCopy(
+        id=generation.id,
+        title=generation.title,
+        body=generation.body,
+        titles=_loads_list(generation.titles_json),
+        tags=_loads_list(generation.tags_json),
+        platform=generation.platform,  # type: ignore[arg-type]
+        model=generation.model,
+        **source_fields,
+        quality=SafetyReport.model_validate_json(generation.risk_json),
+        materials=materials,
+        created_at=generation.created_at,
+    )
+
+
+def _finished_to_out(post: FinishedPost) -> FinishedPostOut:
+    return FinishedPostOut(
+        id=post.id,
+        title=post.title,
+        body=post.body,
+        platform=post.platform,  # type: ignore[arg-type]
+        score=post.score,
+        risk_level=post.risk_level,  # type: ignore[arg-type]
+        tags=_loads_list(post.tags_json),
+        source=post.source,
+        generation_id=post.generation_id,
+        created_at=post.created_at,
+    )
+
+
+@router.get("/health")
+def health() -> dict[str, str]:
+    return {"status": "ok", "service": "baokuanwenan-backend"}
+
+
+@router.get("/config/status", response_model=ConfigStatus)
+def config_status() -> ConfigStatus:
+    settings = get_settings()
+    return ConfigStatus(
+        openai_configured=settings.openai_configured,
+        openai_base_url=settings.openai_base_url,
+        openai_model=settings.openai_model,
+        obsidian_vault_path=settings.obsidian_vault_path.as_posix(),
+        obsidian_vault_exists=settings.obsidian_vault_path.exists(),
+        material_sources=[
+            MaterialSourceStatus(
+                key=source.key,
+                label=source.label,
+                source_type=source.source_type,
+                path=source.path.as_posix(),
+                configured=source.configured,
+                exists=source.exists,
+                priority=source.priority,
+            )
+            for source in settings.material_sources
+        ],
+        local_data_dir=settings.local_data_dir.as_posix(),
+    )
+
+
+@router.post("/materials/sync", response_model=SyncResult)
+def sync(db: Session = Depends(get_db)) -> SyncResult:
+    return sync_materials(db)
+
+
+@router.get("/materials/search", response_model=MaterialSearchResponse)
+async def search(
+    q: str = Query(default=""),
+    category: str = Query(default=""),
+    source_type: str = Query(default=""),
+    limit: int = Query(default=12, ge=1, le=200),
+    db: Session = Depends(get_db),
+) -> MaterialSearchResponse:
+    search_intent = await rewrite_search_intent(q)
+    search_query = _query_from_intent(q, search_intent.expanded_terms)
+    result = search_materials_with_total(db, query=search_query, category=category, source_type=source_type, limit=limit)
+    return MaterialSearchResponse(
+        items=[material_to_out(match.material, match.score, match.reason) for match in result.matches],
+        total=result.total,
+        limit=limit,
+        query=q,
+        search_query=search_query,
+        search_intent=search_intent,
+    )
+
+
+@router.post("/topics/suggest", response_model=list[TopicSuggestion])
+async def topics(payload: TopicSuggestRequest) -> list[TopicSuggestion]:
+    return await suggest_topics(payload.seed, payload.platform, payload.limit)
+
+
+@router.post("/copy/check", response_model=SafetyReport)
+def check_copy(payload: CopyCheckRequest) -> SafetyReport:
+    return check_copy_safety(payload.text, payload.forbidden_words)
+
+
+@router.post("/copy/generate", response_model=GeneratedCopy)
+async def generate(payload: CopyGenerateRequest, db: Session = Depends(get_db)) -> GeneratedCopy:
+    if not payload.topic.strip():
+        raise HTTPException(status_code=400, detail={"code": "topic_required", "message": "请先填写选题。"})
+
+    search_intent = await rewrite_search_intent(payload.topic)
+    search_query = _query_from_intent(payload.topic, search_intent.expanded_terms)
+    materials = get_context_materials(db, payload.topic, payload.material_ids, search_query)
+    result = await generate_copy(payload, materials)
+    body = str(result.get("copy", "")).strip()
+    titles = [str(item) for item in result.get("titles", []) if str(item).strip()]
+    tags = [str(item) for item in result.get("tags", []) if str(item).strip()]
+    quality = check_copy_safety(body, payload.forbidden_words)
+    settings = get_settings()
+    result_model = str(result.get("model") or (settings.openai_model if settings.openai_configured else "local-fallback"))
+
+    generation = Generation(
+        topic=payload.topic,
+        platform=payload.platform,
+        word_count=payload.word_count,
+        persona=payload.persona,
+        tone=payload.tone,
+        forbidden_words=json.dumps(payload.forbidden_words, ensure_ascii=False),
+        prompt=payload.seed,
+        title=(titles[0] if titles else payload.topic)[:255],
+        body=body,
+        titles_json=json.dumps(titles, ensure_ascii=False),
+        tags_json=json.dumps(tags, ensure_ascii=False),
+        risk_json=quality.model_dump_json(),
+        model=result_model,
+        status="completed",
+        created_at=datetime.utcnow(),
+    )
+    db.add(generation)
+    db.commit()
+    db.refresh(generation)
+
+    risk_notes = [str(item) for item in result.get("risk_notes", []) if str(item).strip()]
+    return _generation_to_out(generation, [material_to_out(item) for item in materials], risk_notes[0] if risk_notes else "")
+
+
+@router.post("/finished", response_model=FinishedPostOut)
+def save_finished(payload: FinishedPostIn, db: Session = Depends(get_db)) -> FinishedPostOut:
+    post = FinishedPost(
+        title=payload.title,
+        body=payload.body,
+        platform=payload.platform,
+        score=payload.score,
+        risk_level=payload.risk_level,
+        tags_json=json.dumps(payload.tags, ensure_ascii=False),
+        source=payload.source,
+        generation_id=payload.generation_id,
+    )
+    db.add(post)
+    db.commit()
+    db.refresh(post)
+    return _finished_to_out(post)
+
+
+@router.get("/finished", response_model=list[FinishedPostOut])
+def list_finished(
+    limit: int = Query(default=20, ge=1, le=100),
+    db: Session = Depends(get_db),
+) -> list[FinishedPostOut]:
+    posts = db.query(FinishedPost).order_by(FinishedPost.created_at.desc()).limit(limit).all()
+    return [_finished_to_out(post) for post in posts]

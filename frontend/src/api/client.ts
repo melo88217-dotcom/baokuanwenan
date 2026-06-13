@@ -1,0 +1,127 @@
+import type {
+  ConfigStatus,
+  CopyGenerateRequest,
+  FinishedPost,
+  FinishedPostPayload,
+  GeneratedCopy,
+  MaterialSearchResponse,
+  SafetyReport,
+  SyncResult,
+  TopicSuggestion
+} from '../types';
+
+const rawBaseUrl = import.meta.env.VITE_API_BASE_URL || '/api';
+const API_BASE_URL = rawBaseUrl.replace(/\/$/, '');
+
+type QueryValue = string | number | boolean | undefined | null;
+type RequestOptions = RequestInit & {
+  query?: Record<string, QueryValue>;
+};
+
+export class ApiError extends Error {
+  status: number;
+
+  constructor(message: string, status: number) {
+    super(message);
+    this.name = 'ApiError';
+    this.status = status;
+  }
+}
+
+function buildUrl(path: string, query?: Record<string, QueryValue>) {
+  const normalizedPath = path.startsWith('/') ? path : `/${path}`;
+  const url = new URL(`${API_BASE_URL}${normalizedPath}`, window.location.origin);
+
+  if (query) {
+    Object.entries(query).forEach(([key, value]) => {
+      if (value !== undefined && value !== null && value !== '') {
+        url.searchParams.set(key, String(value));
+      }
+    });
+  }
+
+  return url.toString();
+}
+
+async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
+  const { query, headers, body, ...init } = options;
+  const response = await fetch(buildUrl(path, query), {
+    ...init,
+    headers: {
+      Accept: 'application/json',
+      ...(body ? { 'Content-Type': 'application/json' } : {}),
+      ...headers
+    },
+    body
+  });
+
+  if (!response.ok) {
+    const fallbackText = response.statusText || 'API request failed';
+    let message = fallbackText;
+
+    try {
+      const errorPayload = await response.json();
+      message = errorPayload.message || errorPayload.detail?.message || errorPayload.error || fallbackText;
+    } catch {
+      message = fallbackText;
+    }
+
+    throw new ApiError(message, response.status);
+  }
+
+  if (response.status === 204) {
+    return undefined as T;
+  }
+
+  return (await response.json()) as T;
+}
+
+export const apiClient = {
+  health() {
+    return request<{ status: string; service: string }>('/health');
+  },
+
+  getConfigStatus() {
+    return request<ConfigStatus>('/config/status');
+  },
+
+  syncMaterials() {
+    return request<SyncResult>('/materials/sync', { method: 'POST' });
+  },
+
+  searchMaterials(params?: { q?: string; category?: string; source_type?: string; limit?: number }) {
+    return request<MaterialSearchResponse>('/materials/search', { query: params });
+  },
+
+  suggestTopics(payload: { seed: string; platform: string; limit: number }) {
+    return request<TopicSuggestion[]>('/topics/suggest', {
+      method: 'POST',
+      body: JSON.stringify(payload)
+    });
+  },
+
+  generateCopy(payload: CopyGenerateRequest) {
+    return request<GeneratedCopy>('/copy/generate', {
+      method: 'POST',
+      body: JSON.stringify(payload)
+    });
+  },
+
+  checkCopy(copy: string, platform: string, forbiddenWords: string[]) {
+    return request<SafetyReport>('/copy/check', {
+      method: 'POST',
+      body: JSON.stringify({ copy, platform, forbidden_words: forbiddenWords })
+    });
+  },
+
+  getFinished() {
+    return request<FinishedPost[]>('/finished');
+  },
+
+  saveFinished(payload: FinishedPostPayload) {
+    return request<FinishedPost>('/finished', {
+      method: 'POST',
+      body: JSON.stringify(payload)
+    });
+  }
+};
