@@ -52,6 +52,7 @@ def build_copy_prompt(payload: CopyGenerateRequest, materials: list[Material]) -
         "你必须遵守禁用词和隐私保护要求，不编造公司事实、客户案例、报价或联系方式。"
         "素材来源分为 framework、domain_knowledge、cross_domain、reference、raw："
         "framework 只用于组织结构，domain_knowledge/cross_domain 用于观点和方法，reference/raw 只能作为待核对素材线索。"
+        "如果素材片段里包含 framework，必须优先沿用它的结构步骤和复用规则，但不要把框架原文当成最终文案照抄。"
         "只基于用户输入和提供的素材片段写作；素材不足时要用通用建议表达，不要假装掌握事实。"
         "如果素材片段与当前选题不一致，优先服从用户当前选题，不要把素材所属领域强行套到文案里。"
         "正文 copy 必须接近用户给定的目标字数，允许误差不超过 15%，不要明显短于目标字数。"
@@ -66,6 +67,8 @@ def build_copy_prompt(payload: CopyGenerateRequest, materials: list[Material]) -
         "语言风格": payload.tone,
         "禁用词": payload.forbidden_words,
         "补充要求": payload.seed,
+        "文案框架模式": payload.framework_mode,
+        "指定框架ID": payload.framework_id,
         "可用素材片段": context,
         "输出格式": {
             "titles": ["标题1", "标题2", "标题3"],

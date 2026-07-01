@@ -3,11 +3,16 @@ import type {
   CopyGenerateRequest,
   FinishedPost,
   FinishedPostPayload,
+  FrameworkExtractRequest,
+  FrameworkExtractResult,
   GeneratedCopy,
   MaterialSearchResponse,
   SafetyReport,
   SyncResult,
-  TopicSuggestion
+  TopicSuggestion,
+  VideoAnalyzeRequest,
+  VideoAnalyzeResult,
+  VideoReferenceOut
 } from '../types';
 
 const rawBaseUrl = import.meta.env.VITE_API_BASE_URL || '/api';
@@ -93,6 +98,21 @@ export const apiClient = {
     return request<MaterialSearchResponse>('/materials/search', { query: params });
   },
 
+  listFrameworks(params?: { q?: string; limit?: number }) {
+    return request<MaterialSearchResponse>('/frameworks', { query: params });
+  },
+
+  listVideoReferences() {
+    return request<VideoReferenceOut[]>('/video-references');
+  },
+
+  analyzeVideoReference(payload: VideoAnalyzeRequest) {
+    return request<VideoAnalyzeResult>('/video-references/analyze', {
+      method: 'POST',
+      body: JSON.stringify(payload)
+    });
+  },
+
   suggestTopics(payload: { seed: string; platform: string; limit: number }) {
     return request<TopicSuggestion[]>('/topics/suggest', {
       method: 'POST',
@@ -102,6 +122,13 @@ export const apiClient = {
 
   generateCopy(payload: CopyGenerateRequest) {
     return request<GeneratedCopy>('/copy/generate', {
+      method: 'POST',
+      body: JSON.stringify(payload)
+    });
+  },
+
+  extractFramework(payload: FrameworkExtractRequest) {
+    return request<FrameworkExtractResult>('/frameworks/extract', {
       method: 'POST',
       body: JSON.stringify(payload)
     });

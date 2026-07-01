@@ -101,7 +101,63 @@ class CopyGenerateRequest(BaseModel):
     tone: str = "专业、犀利、种草"
     forbidden_words: list[str] = Field(default_factory=list)
     material_ids: list[int] = Field(default_factory=list)
+    framework_mode: Literal["auto", "manual", "random", "none"] = "auto"
+    framework_id: int | None = None
     seed: str = ""
+
+
+class FrameworkExtractRequest(BaseModel):
+    platform: Platform = "小红书"
+    topic: str
+    material_ids: list[int] = Field(default_factory=list)
+    seed: str = ""
+    save_to_library: bool = True
+    use_reference_library: bool = True
+
+
+class FrameworkStep(BaseModel):
+    name: str
+    purpose: str
+    writing_tip: str
+
+
+class FrameworkExtractResult(BaseModel):
+    title: str
+    summary: str
+    opening_hooks: list[str]
+    structure_steps: list[FrameworkStep]
+    reusable_rules: list[str]
+    tags: list[str]
+    markdown: str
+    model: str
+    source: Literal["model", "local-fallback"] = "model"
+    saved_path: str = ""
+    material_count: int = 0
+    materials: list[MaterialOut] = Field(default_factory=list)
+    created_at: datetime
+
+
+class VideoReferenceOut(BaseModel):
+    name: str
+    path: str
+    size: int
+    updated_at: datetime
+    status: Literal["pending", "transcribed", "framework_created"] = "pending"
+    transcript_path: str = ""
+    framework_path: str = ""
+
+
+class VideoAnalyzeRequest(BaseModel):
+    video_path: str
+    platform: Platform = "小红书"
+    topic: str = ""
+    seed: str = ""
+
+
+class VideoAnalyzeResult(BaseModel):
+    video: VideoReferenceOut
+    transcript_path: str
+    framework: FrameworkExtractResult
 
 
 class SafetyIssue(BaseModel):

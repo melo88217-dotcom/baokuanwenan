@@ -13,6 +13,8 @@ from app.schemas import (
     ConfigStatus,
     CopyCheckRequest,
     CopyGenerateRequest,
+    FrameworkExtractRequest,
+    FrameworkExtractResult,
     FinishedPostIn,
     FinishedPostOut,
     GeneratedCopy,
@@ -23,7 +25,11 @@ from app.schemas import (
     SyncResult,
     TopicSuggestRequest,
     TopicSuggestion,
+    VideoAnalyzeRequest,
+    VideoAnalyzeResult,
+    VideoReferenceOut,
 )
+from app.services.framework_service import extract_framework_to_library, list_frameworks, resolve_generation_frameworks
 from app.services.llm_service import generate_copy, rewrite_search_intent, suggest_topics
 from app.services.material_service import (
     get_context_materials,
@@ -32,6 +38,7 @@ from app.services.material_service import (
     sync_materials,
 )
 from app.services.safety_service import check_copy_safety
+from app.services.video_reference_service import analyze_video_reference, list_video_references
 
 
 router = APIRouter()
@@ -190,6 +197,50 @@ async def topics(payload: TopicSuggestRequest) -> list[TopicSuggestion]:
     return await suggest_topics(payload.seed, payload.platform, payload.limit)
 
 
+@router.post("/frameworks/extract", response_model=FrameworkExtractResult)
+async def frameworks_extract(payload: FrameworkExtractRequest, db: Session = Depends(get_db)) -> FrameworkExtractResult:
+    if not payload.topic.strip():
+        raise HTTPException(status_code=400, detail={"code": "topic_required", "message": "请先填写选题。"})
+
+    search_intent = await rewrite_search_intent(payload.topic)
+    search_query = _query_from_intent(payload.topic, search_intent.expanded_terms)
+    return await extract_framework_to_library(db, payload, search_query)
+
+
+@router.get("/frameworks", response_model=MaterialSearchResponse)
+async def frameworks(
+    q: str = Query(default=""),
+    limit: int = Query(default=50, ge=1, le=200),
+    db: Session = Depends(get_db),
+) -> MaterialSearchResponse:
+    search_intent = await rewrite_search_intent(q)
+    search_query = _query_from_intent(q, search_intent.expanded_terms)
+    result = list_frameworks(db, query=search_query, limit=limit)
+    return MaterialSearchResponse(
+        items=[material_to_out(match.material, match.score, match.reason) for match in result.matches],
+        total=result.total,
+        limit=limit,
+        query=q,
+        search_query=search_query,
+        search_intent=search_intent,
+    )
+
+
+@router.get("/video-references", response_model=list[VideoReferenceOut])
+def video_references() -> list[VideoReferenceOut]:
+    return list_video_references()
+
+
+@router.post("/video-references/analyze", response_model=VideoAnalyzeResult)
+async def video_references_analyze(payload: VideoAnalyzeRequest, db: Session = Depends(get_db)) -> VideoAnalyzeResult:
+    if not payload.video_path.strip():
+        raise HTTPException(status_code=400, detail={"code": "video_required", "message": "请选择一个参考视频。"})
+    try:
+        return await analyze_video_reference(db, payload)
+    except (FileNotFoundError, ValueError, RuntimeError) as exc:
+        raise HTTPException(status_code=400, detail={"code": "video_analyze_failed", "message": str(exc)}) from exc
+
+
 @router.post("/copy/check", response_model=SafetyReport)
 def check_copy(payload: CopyCheckRequest) -> SafetyReport:
     return check_copy_safety(payload.text, payload.forbidden_words)
@@ -202,7 +253,15 @@ async def generate(payload: CopyGenerateRequest, db: Session = Depends(get_db)) 
 
     search_intent = await rewrite_search_intent(payload.topic)
     search_query = _query_from_intent(payload.topic, search_intent.expanded_terms)
-    materials = get_context_materials(db, payload.topic, payload.material_ids, search_query)
+    content_materials = get_context_materials(db, payload.topic, payload.material_ids, search_query)
+    framework_materials = resolve_generation_frameworks(db, payload, search_query)
+    materials = []
+    seen_material_ids: set[int] = set()
+    for material in [*framework_materials, *content_materials]:
+        if material.id in seen_material_ids:
+            continue
+        seen_material_ids.add(material.id)
+        materials.append(material)
     result = await generate_copy(payload, materials)
     body = str(result.get("copy", "")).strip()
     titles = [str(item) for item in result.get("titles", []) if str(item).strip()]

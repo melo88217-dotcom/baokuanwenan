@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import os
+
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
@@ -10,21 +12,15 @@ from app.db import init_db
 
 def create_app() -> FastAPI:
     app = FastAPI(title="爆款文案工作台 API", version="0.1.0")
+    frontend_port = os.getenv("FRONTEND_PORT", "3101")
+    frontend_origins = [
+        f"http://localhost:{frontend_port}",
+        f"http://127.0.0.1:{frontend_port}",
+    ]
 
     app.add_middleware(
         CORSMiddleware,
-        allow_origins=[
-            "http://localhost:5173",
-            "http://127.0.0.1:5173",
-            "http://localhost:51730",
-            "http://127.0.0.1:51730",
-            "http://localhost:51731",
-            "http://127.0.0.1:51731",
-            "http://localhost:51732",
-            "http://127.0.0.1:51732",
-            "http://localhost:51733",
-            "http://127.0.0.1:51733",
-        ],
+        allow_origins=frontend_origins,
         allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],

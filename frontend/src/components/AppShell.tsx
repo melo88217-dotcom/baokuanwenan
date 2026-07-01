@@ -13,12 +13,14 @@ import type {
   ComposerState,
   ConfigStatus,
   FinishedPost,
+  FrameworkExtractResult,
   GeneratedCopy,
   MaterialSearchResponse,
   MaterialOut,
   Platform,
   SafetyReport,
-  TopicSuggestion
+  TopicSuggestion,
+  VideoReferenceOut
 } from '../types';
 import { FinishedCopyRail } from './FinishedCopyRail';
 import { MaterialRadar } from './MaterialRadar';
@@ -33,6 +35,8 @@ const defaultComposer: ComposerState = {
   persona: '专业但说人话的新媒体内容作者',
   tone: '年轻、犀利、种草、高转化',
   forbiddenWords: '百分百, 必爆, 保证转化',
+  frameworkMode: 'auto',
+  frameworkId: null,
   seed: ''
 };
 
@@ -64,6 +68,8 @@ function parseForbiddenWords(value: string) {
 export function AppShell() {
   const [config, setConfig] = useState<ConfigStatus>(fallbackConfig);
   const [materials, setMaterials] = useState<MaterialOut[]>(initialMaterials);
+  const [frameworks, setFrameworks] = useState<MaterialOut[]>([]);
+  const [videos, setVideos] = useState<VideoReferenceOut[]>([]);
   const [topics, setTopics] = useState<TopicSuggestion[]>(fallbackTopics);
   const [finished, setFinished] = useState<FinishedPost[]>(fallbackFinished);
   const [selectedMaterialIds, setSelectedMaterialIds] = useState<number[]>([]);
@@ -72,10 +78,13 @@ export function AppShell() {
   );
   const [materialSearchMeta, setMaterialSearchMeta] = useState(initialSearchMeta);
   const [composer, setComposer] = useState<ComposerState>(defaultComposer);
-  const [result, setResult] = useState<GeneratedCopy>(fallbackGeneratedCopy);
+  const [result, setResult] = useState<GeneratedCopy | null>(null);
+  const [frameworkResult, setFrameworkResult] = useState<FrameworkExtractResult | null>(null);
   const [notice, setNotice] = useState('已加载演示工作台，启动后端后会自动连接真实数据。');
   const [isSyncing, setIsSyncing] = useState(false);
   const [isSuggesting, setIsSuggesting] = useState(false);
+  const [isExtractingFramework, setIsExtractingFramework] = useState(false);
+  const [isAnalyzingVideo, setIsAnalyzingVideo] = useState(false);
   const [isGenerating, setIsGenerating] = useState(false);
   const [isChecking, setIsChecking] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
@@ -127,6 +136,10 @@ export function AppShell() {
       ]);
       setConfig(status);
       applyMaterialSearch(loadedMaterials);
+      const loadedFrameworks = await apiClient.listFrameworks({ limit: 100 });
+      setFrameworks(loadedFrameworks.items);
+      const loadedVideos = await apiClient.listVideoReferences();
+      setVideos(loadedVideos);
       setSelectedMaterialIds([]);
       if (loadedFinished.length) {
         setFinished(loadedFinished);
@@ -170,6 +183,10 @@ export function AppShell() {
     try {
       const sync = await apiClient.syncMaterials();
       const loaded = await apiClient.searchMaterials({ limit: MATERIAL_SEARCH_LIMIT });
+      const loadedFrameworks = await apiClient.listFrameworks({ limit: 100 });
+      const loadedVideos = await apiClient.listVideoReferences();
+      setFrameworks(loadedFrameworks.items);
+      setVideos(loadedVideos);
       const visibleMaterials = loaded.items.length ? applyMaterialSearch(loaded) : getVisibleCopywritingMaterials(fallbackMaterials);
       if (!loaded.items.length) {
         setMaterials(visibleMaterials);
@@ -233,20 +250,104 @@ export function AppShell() {
         tone: composer.tone,
         forbidden_words: parseForbiddenWords(composer.forbiddenWords),
         material_ids: visibleSelectedMaterialIds,
+        framework_mode: composer.frameworkMode,
+        framework_id: composer.frameworkId,
         seed: composer.seed
       };
       const generated = backendOnline ? await apiClient.generateCopy(payload) : fallbackGeneratedCopy;
       setResult(generated);
       setNotice(`文案已生成，质检分 ${generated.quality.score}。`);
     } catch (error) {
-      setResult(fallbackGeneratedCopy);
-      setNotice(error instanceof Error ? `生成失败，已回退演示结果：${error.message}` : '生成失败，已回退演示结果。');
+      if (!backendOnline) {
+        setResult(fallbackGeneratedCopy);
+      }
+      setNotice(error instanceof Error ? `生成失败：${error.message}` : '生成失败，请检查后端窗口。');
     } finally {
       setIsGenerating(false);
     }
   }
 
+  async function handleExtractFramework() {
+    if (!composer.topic.trim()) {
+      setNotice('请先填写选题，再提取框架。');
+      return;
+    }
+    if (!backendOnline) {
+      setNotice('后端未连接，无法保存框架。启动后端后再提取。');
+      return;
+    }
+
+    setIsExtractingFramework(true);
+    try {
+      const extracted = await apiClient.extractFramework({
+        platform: composer.platform,
+        topic: composer.topic,
+        material_ids: visibleSelectedMaterialIds,
+        seed: composer.seed,
+        save_to_library: true,
+        use_reference_library: true
+      });
+      setFrameworkResult(extracted);
+      const loaded = await apiClient.searchMaterials({ limit: MATERIAL_SEARCH_LIMIT });
+      const loadedFrameworks = await apiClient.listFrameworks({ limit: 100 });
+      applyMaterialSearch(loaded);
+      setFrameworks(loadedFrameworks.items);
+      const savedFramework = loadedFrameworks.items.find((item) => item.path === extracted.saved_path);
+      if (savedFramework) {
+        setComposer((current) => ({ ...current, frameworkMode: 'manual', frameworkId: savedFramework.id }));
+      }
+      setNotice(
+        extracted.saved_path
+          ? `已提取框架并保存到框架库：${extracted.title}`
+          : `已提取框架：${extracted.title}`
+      );
+    } catch (error) {
+      setNotice(error instanceof Error ? `框架提取失败：${error.message}` : '框架提取失败，请检查后端窗口。');
+    } finally {
+      setIsExtractingFramework(false);
+    }
+  }
+
+  async function handleAnalyzeVideo(videoPath: string) {
+    if (!backendOnline) {
+      setNotice('后端未连接，无法分析参考视频。');
+      return;
+    }
+
+    setIsAnalyzingVideo(true);
+    try {
+      const analyzed = await apiClient.analyzeVideoReference({
+        video_path: videoPath,
+        platform: composer.platform,
+        topic: '',
+        seed: composer.seed
+      });
+      setFrameworkResult(analyzed.framework);
+      const [loadedMaterials, loadedFrameworks, loadedVideos] = await Promise.all([
+        apiClient.searchMaterials({ limit: MATERIAL_SEARCH_LIMIT }),
+        apiClient.listFrameworks({ limit: 100 }),
+        apiClient.listVideoReferences()
+      ]);
+      applyMaterialSearch(loadedMaterials);
+      setFrameworks(loadedFrameworks.items);
+      setVideos(loadedVideos);
+      const savedFramework = loadedFrameworks.items.find((item) => item.path === analyzed.framework.saved_path);
+      if (savedFramework) {
+        setComposer((current) => ({ ...current, frameworkMode: 'manual', frameworkId: savedFramework.id }));
+      }
+      setNotice(`参考视频分析完成，已生成框架：${analyzed.framework.title}`);
+    } catch (error) {
+      setNotice(error instanceof Error ? `参考视频分析失败：${error.message}` : '参考视频分析失败，请检查后端日志。');
+    } finally {
+      setIsAnalyzingVideo(false);
+    }
+  }
+
   async function handleCheck() {
+    if (!result) {
+      setNotice('请先生成一篇文案。');
+      return;
+    }
     setIsChecking(true);
     try {
       const quality: SafetyReport = backendOnline
@@ -262,6 +363,10 @@ export function AppShell() {
   }
 
   async function handleSave() {
+    if (!result) {
+      setNotice('请先生成一篇文案。');
+      return;
+    }
     setIsSaving(true);
     try {
       const payload = {
@@ -311,6 +416,18 @@ export function AppShell() {
 
   function handleComposerChange(nextComposer: ComposerState) {
     setComposer(nextComposer);
+  }
+
+  function handleFrameworkModeChange(mode: ComposerState['frameworkMode']) {
+    setComposer((current) => ({
+      ...current,
+      frameworkMode: mode,
+      frameworkId: mode === 'manual' ? current.frameworkId : null
+    }));
+  }
+
+  function handleFrameworkChange(id: number | null) {
+    setComposer((current) => ({ ...current, frameworkMode: 'manual', frameworkId: id }));
   }
 
   function handleTopicChange(topic: string) {
@@ -375,22 +492,53 @@ export function AppShell() {
           topics={topics}
           selectedMaterialCount={selectedMaterials.length}
           autoSelectLimit={AUTO_CONTEXT_MATERIAL_LIMIT}
+          frameworkResult={frameworkResult}
+          frameworks={frameworks}
+          videos={videos}
           isSuggesting={isSuggesting}
+          isExtracting={isExtractingFramework}
+          isAnalyzingVideo={isAnalyzingVideo}
           isGenerating={isGenerating}
           onChange={handleComposerChange}
           onTopicChange={handleTopicChange}
           onSuggest={handleSuggest}
           onApplyTopic={applyTopic}
+          onFrameworkModeChange={handleFrameworkModeChange}
+          onFrameworkChange={handleFrameworkChange}
+          onExtractFramework={handleExtractFramework}
+          onAnalyzeVideo={handleAnalyzeVideo}
           onGenerate={handleGenerate}
         />
-        <ResultQualityPanel
-          result={result}
-          targetWordCount={composer.wordCount}
-          isChecking={isChecking}
-          isSaving={isSaving}
-          onCheck={handleCheck}
-          onSave={handleSave}
-        />
+        {result ? (
+          <ResultQualityPanel
+            result={result}
+            targetWordCount={composer.wordCount}
+            isChecking={isChecking}
+            isSaving={isSaving}
+            onCheck={handleCheck}
+            onSave={handleSave}
+          />
+        ) : (
+          <section className="panel result-panel">
+            <div className="panel-heading">
+              <div>
+                <span className="section-kicker">结果与质检</span>
+                <h2>等待生成</h2>
+              </div>
+              <span className="risk-pill low">就绪</span>
+            </div>
+            <div className="generation-source-card model">
+              <div>
+                <strong>{config.openai_configured ? `AI 已匹配：${config.openai_model}` : 'AI 尚未配置'}</strong>
+                <p>{backendOnline ? '填写选题后点击生成，系统会调用当前后端和大模型生成文案。' : '当前后端未连接，启动后会自动读取真实配置。'}</p>
+              </div>
+              <div className="generation-source-facts">
+                <span>{backendOnline ? '后端在线' : '演示模式'}</span>
+                <span>素材 {selectedMaterials.length} 条</span>
+              </div>
+            </div>
+          </section>
+        )}
       </main>
 
       <FinishedCopyRail finished={finished} notice={notice} />

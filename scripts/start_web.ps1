@@ -5,7 +5,7 @@ $BackendDir = Join-Path $Root "backend"
 $FrontendDir = Join-Path $Root "frontend"
 $AppId = "baokuanwenan-frontend"
 $FrontendPorts = @(5173, 51730, 51731, 51732, 51733)
-$BackendPort = 8000
+$BackendPorts = @(8000, 8010, 8011, 8012, 8013, 8014, 8015)
 
 function Test-Port {
     param(
@@ -54,20 +54,65 @@ function Test-FrontendApp {
     }
 }
 
-function Test-BackendApp {
+function Test-FrontendBackendProxy {
+    param(
+        [Parameter(Mandatory = $true)][int]$Port
+    )
+
     try {
-        $response = Invoke-RestMethod -Uri "http://127.0.0.1:$BackendPort/api/health" -TimeoutSec 2
+        $response = Invoke-RestMethod -Uri "http://127.0.0.1:$Port/api/health" -TimeoutSec 2
         return $response.service -eq "baokuanwenan-backend"
     } catch {
         return $false
     }
 }
 
+function Test-BackendApp {
+    param(
+        [Parameter(Mandatory = $true)][int]$Port
+    )
+
+    try {
+        $response = Invoke-RestMethod -Uri "http://127.0.0.1:$Port/api/health" -TimeoutSec 2
+        return $response.service -eq "baokuanwenan-backend"
+    } catch {
+        return $false
+    }
+}
+
+function Resolve-BackendPort {
+    foreach ($port in $BackendPorts) {
+        if ((Test-Port -Port $port) -and (Test-BackendApp -Port $port)) {
+            Write-Host "Backend is already running for this project at http://127.0.0.1:$port/."
+            return $port
+        }
+    }
+
+    foreach ($port in $BackendPorts) {
+        if (Test-Port -Port $port) {
+            $owner = Get-PortOwner -Port $port
+            if ($owner) {
+                Write-Host "Backend port $port is occupied by another local service:"
+                Write-Host "  PID $($owner.ProcessId): $($owner.CommandLine)"
+            } else {
+                Write-Host "Backend port $port is occupied by another service."
+            }
+            continue
+        }
+        return $port
+    }
+
+    throw "No free backend port found. Close another local service or add more ports in scripts\start_web.ps1."
+}
+
 function Resolve-FrontendPort {
     foreach ($port in $FrontendPorts) {
         if ((Test-Port -Port $port) -and (Test-FrontendApp -Port $port)) {
-            Write-Host "Frontend is already running for this project at http://127.0.0.1:$port/."
-            return $port
+            if (Test-FrontendBackendProxy -Port $port) {
+                Write-Host "Frontend is already running for this project at http://127.0.0.1:$port/."
+                return $port
+            }
+            Write-Host "Port $port has this project's frontend, but its API proxy is not ready. A fresh frontend port will be used."
         }
     }
 
@@ -123,22 +168,27 @@ if (-not (Get-Command python -ErrorAction SilentlyContinue)) {
 
 Require-Command -Name "npm" -Message "npm was not found. Please install Node.js or add it to PATH."
 
-if (Test-Port -Port $BackendPort) {
-    if (Test-BackendApp) {
-        Write-Host "Backend is already running for this project."
-    } else {
-        $owner = Get-PortOwner -Port $BackendPort
-        if ($owner) {
-            Write-Host "Backend port $BackendPort is occupied by another local service:"
-            Write-Host "  PID $($owner.ProcessId): $($owner.CommandLine)"
-        } else {
-            Write-Host "Backend port $BackendPort is occupied by another service."
-        }
-        throw "Close the service using port $BackendPort, then run this launcher again."
-    }
+$BackendPort = Resolve-BackendPort
+$BackendUrl = "http://127.0.0.1:$BackendPort"
+$BackendDocsUrl = "$BackendUrl/docs"
+
+if (Test-BackendApp -Port $BackendPort) {
+    Write-Host "Using existing backend for this project at $BackendUrl"
 } else {
-    Write-Host "Starting backend at http://127.0.0.1:$BackendPort ..."
+    Write-Host "Starting backend at $BackendUrl ..."
     Start-Process -FilePath "cmd.exe" -ArgumentList "/k", "$PythonCommand -m uvicorn app.main:app --host 127.0.0.1 --port $BackendPort" -WorkingDirectory $BackendDir
+}
+
+Write-Host "Waiting for the backend to be ready..."
+for ($i = 0; $i -lt 45; $i++) {
+    if (Test-BackendApp -Port $BackendPort) {
+        break
+    }
+    Start-Sleep -Seconds 1
+}
+
+if (-not (Test-BackendApp -Port $BackendPort)) {
+    throw "Backend did not become ready at $BackendUrl. Check the Backend command window for errors."
 }
 
 $FrontendPort = Resolve-FrontendPort
@@ -148,15 +198,18 @@ if (Test-FrontendApp -Port $FrontendPort) {
     Write-Host "Using existing frontend for this project at $AppUrl"
 } else {
     Write-Host "Starting frontend at $AppUrl ..."
-    Start-Process -FilePath "cmd.exe" -ArgumentList "/k", "if not exist node_modules (npm install) else (echo Dependencies already installed.) && npm run dev -- --host 127.0.0.1 --port $FrontendPort --strictPort" -WorkingDirectory $FrontendDir
+    $FrontendCommand = "set VITE_BACKEND_URL=$BackendUrl&& set VITE_API_BASE_URL=/api&& if not exist node_modules (npm install) else (echo Dependencies already installed.) && npm run dev -- --host 127.0.0.1 --port $FrontendPort --strictPort"
+    Start-Process -FilePath "cmd.exe" -ArgumentList "/k", $FrontendCommand -WorkingDirectory $FrontendDir
 }
 
-Write-Host "Waiting for the website to be ready..."
+Write-Host "Waiting for the backend and website to be ready..."
 for ($i = 0; $i -lt 45; $i++) {
-    if (Test-FrontendApp -Port $FrontendPort) {
+    if ((Test-BackendApp -Port $BackendPort) -and (Test-FrontendApp -Port $FrontendPort) -and (Test-FrontendBackendProxy -Port $FrontendPort)) {
         Start-Process $AppUrl
+        Start-Process $BackendDocsUrl
         Write-Host ""
         Write-Host "Opened $AppUrl"
+        Write-Host "Opened $BackendDocsUrl"
         Write-Host "Keep the Backend and Frontend windows open while using the site."
         exit 0
     }
@@ -164,6 +217,8 @@ for ($i = 0; $i -lt 45; $i++) {
 }
 
 Start-Process $AppUrl
+Start-Process $BackendDocsUrl
 Write-Host ""
 Write-Host "Opened $AppUrl"
+Write-Host "Opened $BackendDocsUrl"
 Write-Host "If the page still cannot connect, check the Backend and Frontend windows for errors."

@@ -25,6 +25,33 @@
 - `COPY_FRAMEWORKS_PATH`: 项目本地爆款文案框架库，默认在 `backend/local_materials/frameworks/`。
 - `LOCAL_DATA_DIR`: SQLite 缓存目录，不手动维护。
 
+## 爆款文案参考与框架库
+
+第一版把“原始爆款视频文案”和“AI 拆解后的可复用框架”分开存放：
+
+- `HOT_COPY_REFERENCE_PATH`: 原始爆款视频文案参考目录，当前建议为 `D:/codex/Obsidian-Wiki/raw/videos/爆款文案参考`。这里放别人爆过、值得拆解的原始视频文案、口播稿、转录稿。
+- `COPY_FRAMEWORKS_PATH`: AI 拆解后的文案框架库，当前建议为 `D:/codex/Obsidian-Wiki/wiki/copy-frameworks`。这里放已经结构化、可复用的框架 Markdown。
+
+前端生成流程里的“框架”步骤支持四种模式：
+
+- `AI 匹配`: 根据当前选题自动从框架库挑最相关框架。
+- `自选框架`: 手动指定一个已收录框架。
+- `随机灵感`: 从框架库随机抽取一个框架。
+- `不用框架`: 只根据选题、表达设置和本地素材生成。
+
+如果点击“提取框架”且未手动选择素材，后端会优先从 `HOT_COPY_REFERENCE_PATH` 中匹配原始视频文案进行拆解，并把结果保存到 `COPY_FRAMEWORKS_PATH`。
+
+### 视频参考分析
+
+第 3 步“框架”里的“分析参考视频”模块会扫描 `HOT_COPY_REFERENCE_PATH` 下的 `mp4/mov/mkv/webm/avi/m4v` 文件。点击“分析并生成框架”后流程为：
+
+1. 用 `ffmpeg` 从原始视频中提取音频。
+2. 优先调用 OpenAI 兼容的 `/audio/transcriptions` 接口转写，模型由 `OPENAI_TRANSCRIBE_MODEL` 控制，默认 `whisper-1`。
+3. 如果 API 转写失败且本机安装了 `faster-whisper`，会尝试本地 Whisper 转写。
+4. 转写稿保存到 `VIDEO_TRANSCRIPTS_PATH`，建议为 `D:/codex/Obsidian-Wiki/wiki/sources/video-transcripts`。
+5. AI 根据转写稿拆解可复用文案框架，并保存到 `COPY_FRAMEWORKS_PATH`。
+6. 保存后自动同步素材索引，前端会切到“自选框架”并选中新生成的框架。
+
 ## 隐私规则
 
 任何 push 到 GitHub 前必须先运行隐私检查，看到检查结果并确认后再推送。

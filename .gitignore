@@ -46,3 +46,7 @@ temp/
 Thumbs.db
 .idea/
 .vscode/
+
+# Local launcher state and debug captures
+.project-ports.lock
+blank-debug*.png

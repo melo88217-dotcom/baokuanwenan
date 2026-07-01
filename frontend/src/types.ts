@@ -2,6 +2,7 @@ export type Platform = '通用' | '抖音' | '小红书' | '视频号' | '快手
 export type RiskLevel = '低' | '中' | '高';
 export type GenerationMode = 'model-only' | 'local-only' | 'local-plus-model';
 export type AiConnectionStatus = 'connected' | 'api-error' | 'not-configured';
+export type FrameworkMode = 'auto' | 'manual' | 'random' | 'none';
 
 export interface ConfigStatus {
   openai_configured: boolean;
@@ -83,7 +84,65 @@ export interface CopyGenerateRequest {
   tone: string;
   forbidden_words: string[];
   material_ids: number[];
+  framework_mode: FrameworkMode;
+  framework_id?: number | null;
   seed: string;
+}
+
+export interface FrameworkExtractRequest {
+  platform: Platform;
+  topic: string;
+  material_ids: number[];
+  seed: string;
+  save_to_library: boolean;
+  use_reference_library?: boolean;
+}
+
+export interface FrameworkStep {
+  name: string;
+  purpose: string;
+  writing_tip: string;
+}
+
+export interface FrameworkExtractResult {
+  title: string;
+  summary: string;
+  opening_hooks: string[];
+  structure_steps: FrameworkStep[];
+  reusable_rules: string[];
+  tags: string[];
+  markdown: string;
+  model: string;
+  source: 'model' | 'local-fallback';
+  saved_path: string;
+  material_count: number;
+  materials: MaterialOut[];
+  created_at: string;
+}
+
+export type VideoReferenceStatus = 'pending' | 'transcribed' | 'framework_created';
+
+export interface VideoReferenceOut {
+  name: string;
+  path: string;
+  size: number;
+  updated_at: string;
+  status: VideoReferenceStatus;
+  transcript_path: string;
+  framework_path: string;
+}
+
+export interface VideoAnalyzeRequest {
+  video_path: string;
+  platform: Platform;
+  topic: string;
+  seed: string;
+}
+
+export interface VideoAnalyzeResult {
+  video: VideoReferenceOut;
+  transcript_path: string;
+  framework: FrameworkExtractResult;
 }
 
 export interface SafetyIssue {
@@ -148,5 +207,7 @@ export interface ComposerState {
   persona: string;
   tone: string;
   forbiddenWords: string;
+  frameworkMode: FrameworkMode;
+  frameworkId: number | null;
   seed: string;
 }

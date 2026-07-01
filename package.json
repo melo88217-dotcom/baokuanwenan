@@ -1,0 +1,8 @@
+{
+  "name": "baokuanwenan",
+  "private": true,
+  "version": "0.1.0",
+  "scripts": {
+    "dev:safe": "node scripts/dev-safe.js"
+  }
+}

@@ -264,6 +264,7 @@ def _chunk_text(text: str, size: int = 900, overlap: int = 120) -> list[str]:
 def _default_category_for_source(source: MaterialSource) -> str:
     categories = {
         "framework": "爆款框架库",
+        "hot_reference": "爆款文案参考",
         "domain_knowledge": "爆款知识点",
         "cross_domain": "跨领域知识库",
         "reference": "引用资料",

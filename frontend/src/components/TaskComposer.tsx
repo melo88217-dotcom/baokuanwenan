@@ -1,5 +1,6 @@
 import { Loader2, Sparkles, Zap } from 'lucide-react';
-import type { ComposerState, Platform, TopicSuggestion } from '../types';
+import type { ComposerState, FrameworkExtractResult, FrameworkMode, MaterialOut, Platform, TopicSuggestion, VideoReferenceOut } from '../types';
+import { FrameworkExtractor } from './FrameworkExtractor';
 import { TopicSuggestions } from './TopicSuggestions';
 
 const platforms: Platform[] = ['通用', '抖音', '小红书', '视频号', '快手', '公众号', '今日头条'];
@@ -11,12 +12,21 @@ interface TaskComposerProps {
   topics: TopicSuggestion[];
   selectedMaterialCount: number;
   autoSelectLimit: number;
+  frameworkResult: FrameworkExtractResult | null;
+  frameworks: MaterialOut[];
+  videos: VideoReferenceOut[];
   isSuggesting: boolean;
+  isExtracting: boolean;
+  isAnalyzingVideo: boolean;
   isGenerating: boolean;
   onChange: (state: ComposerState) => void;
   onTopicChange: (topic: string) => void;
   onSuggest: () => void;
   onApplyTopic: (topic: TopicSuggestion) => void;
+  onFrameworkModeChange: (mode: FrameworkMode) => void;
+  onFrameworkChange: (id: number | null) => void;
+  onExtractFramework: () => void;
+  onAnalyzeVideo: (videoPath: string) => void;
   onGenerate: () => void;
 }
 
@@ -25,12 +35,21 @@ export function TaskComposer({
   topics,
   selectedMaterialCount,
   autoSelectLimit,
+  frameworkResult,
+  frameworks,
+  videos,
   isSuggesting,
+  isExtracting,
+  isAnalyzingVideo,
   isGenerating,
   onChange,
   onTopicChange,
   onSuggest,
   onApplyTopic,
+  onFrameworkModeChange,
+  onFrameworkChange,
+  onExtractFramework,
+  onAnalyzeVideo,
   onGenerate
 }: TaskComposerProps) {
   const forbiddenEmpty = !composer.forbiddenWords.trim();
@@ -47,7 +66,7 @@ export function TaskComposer({
       <div className="panel-heading">
         <div>
           <span className="section-kicker">生成任务</span>
-          <h2>三步生成可发布文案</h2>
+          <h2>四步生成可发布文案</h2>
         </div>
         <span className={`material-count ${selectedMaterialCount ? '' : 'auto'}`}>{materialCountLabel}</span>
       </div>
@@ -92,6 +111,28 @@ export function TaskComposer({
       <div className="step-block expression-block">
         <div className="step-title">
           <span>3</span>
+          框架
+        </div>
+        <FrameworkExtractor
+          result={frameworkResult}
+          frameworks={frameworks}
+          videos={videos}
+          mode={composer.frameworkMode}
+          selectedFrameworkId={composer.frameworkId}
+          selectedMaterialCount={selectedMaterialCount}
+          autoSelectLimit={autoSelectLimit}
+          isExtracting={isExtracting}
+          isAnalyzingVideo={isAnalyzingVideo}
+          onModeChange={onFrameworkModeChange}
+          onFrameworkChange={onFrameworkChange}
+          onExtract={onExtractFramework}
+          onAnalyzeVideo={onAnalyzeVideo}
+        />
+      </div>
+
+      <div className="step-block expression-block">
+        <div className="step-title">
+          <span>4</span>
           表达
         </div>
         <div className="form-grid">

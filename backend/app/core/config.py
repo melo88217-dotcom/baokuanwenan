@@ -117,6 +117,15 @@ def _build_material_sources(obsidian_vault_path: Path, vault_configured: bool) -
             fallback_configured=True,
         ),
         _source_from_env(
+            key="hot_copy_references",
+            label="爆款文案参考",
+            source_type="hot_reference",
+            env_keys=("HOT_COPY_REFERENCE_PATH", "COPY_REFERENCE_PATH"),
+            fallback=obsidian_vault_path / "raw" / "videos" / "爆款文案参考",
+            priority=96,
+            fallback_configured=vault_configured,
+        ),
+        _source_from_env(
             key="domain_knowledge",
             label="细分领域爆款文案知识库",
             source_type="domain_knowledge",

@@ -8,7 +8,7 @@ import httpx
 
 from app.core.config import get_settings
 from app.models import Material
-from app.schemas import CopyGenerateRequest, Platform, SearchIntentOut, TopicSuggestion
+from app.schemas import CopyGenerateRequest, FrameworkExtractRequest, Platform, SearchIntentOut, TopicSuggestion
 from app.services.prompt_builder import build_copy_prompt
 
 
@@ -251,6 +251,175 @@ def _fallback_copy(payload: CopyGenerateRequest, materials: list[Material]) -> d
         "risk_notes": ["当前为本地兜底生成，说明模型接口没有成功返回；发布前必须人工复核主题一致性。"],
         "model": "local-fallback",
     }
+
+
+def _material_snippets(materials: list[Material], limit: int = 6, max_chars: int = 900) -> list[dict[str, str]]:
+    snippets: list[dict[str, str]] = []
+    for material in materials[:limit]:
+        content = SPACE_RE.sub(" ", material.content or material.summary or "").strip()
+        snippets.append(
+            {
+                "title": material.title,
+                "source_type": material.source_type,
+                "category": material.category,
+                "summary": material.summary,
+                "content": content[:max_chars],
+            }
+        )
+    return snippets
+
+
+def _normalize_string_list(value: Any, limit: int = 8) -> list[str]:
+    if not isinstance(value, list):
+        return []
+    items: list[str] = []
+    for item in value:
+        text = SPACE_RE.sub(" ", str(item).strip())
+        if text:
+            items.append(text[:180])
+        if len(items) >= limit:
+            break
+    return items
+
+
+def _normalize_steps(value: Any) -> list[dict[str, str]]:
+    fallback_steps = [
+        {
+            "name": "痛点钩子",
+            "purpose": "先把用户正在经历的麻烦说出来，让读者产生代入。",
+            "writing_tip": "用一句反常识或具体场景开头，不要先讲概念。",
+        },
+        {
+            "name": "误区反转",
+            "purpose": "指出常见做法为什么低效，制造继续阅读的理由。",
+            "writing_tip": "把“大家以为对”的动作改写成“真正卡住的原因”。",
+        },
+        {
+            "name": "方法拆解",
+            "purpose": "给出 2-4 个能执行的判断或动作，承接前面的情绪。",
+            "writing_tip": "每一步都写清适用场景、操作方式和边界。",
+        },
+        {
+            "name": "发布前提醒",
+            "purpose": "收束风险，避免绝对承诺，同时给读者保存或行动理由。",
+            "writing_tip": "用自查清单、避坑提醒或下一步动作结尾。",
+        },
+    ]
+    if not isinstance(value, list):
+        return fallback_steps
+
+    steps: list[dict[str, str]] = []
+    for item in value:
+        if isinstance(item, dict):
+            name = str(item.get("name") or item.get("title") or "").strip()
+            purpose = str(item.get("purpose") or item.get("goal") or "").strip()
+            writing_tip = str(item.get("writing_tip") or item.get("tip") or item.get("example") or "").strip()
+        else:
+            name = str(item).strip()
+            purpose = ""
+            writing_tip = ""
+        if name:
+            steps.append(
+                {
+                    "name": name[:40],
+                    "purpose": purpose[:220] or "承接选题，推动读者从注意到理解。",
+                    "writing_tip": writing_tip[:220] or "用具体场景和短句表达，不要堆概念。",
+                }
+            )
+        if len(steps) >= 8:
+            break
+    return steps or fallback_steps
+
+
+def _fallback_framework(payload: FrameworkExtractRequest, materials: list[Material]) -> dict[str, Any]:
+    topic = payload.topic.strip() or "当前选题"
+    material_hint = materials[0].summary if materials else "素材不足时，优先从用户痛点、常见误区和可执行动作拆出结构。"
+    return {
+        "title": f"{topic} 爆款文案框架",
+        "summary": f"围绕「{topic}」提取的通用结构：先用具体痛点抓注意，再用误区反转建立观点，最后给出可执行动作和发布前自查。",
+        "opening_hooks": [
+            f"很多人做「{topic}」不是不会，而是一开始方向就偏了。",
+            f"别急着堆干货，先看「{topic}」真正卡住用户的地方。",
+            f"如果你也在纠结「{topic}」，先问自己这 3 个问题。",
+        ],
+        "structure_steps": _normalize_steps([]),
+        "reusable_rules": [
+            "开头必须落到具体场景，避免只写抽象判断。",
+            "观点要有反差，但不能把个例说成普遍规律。",
+            "方法拆解控制在 2-4 步，每一步都要能执行。",
+            "涉及事实、报价、效果、案例时，发布前必须人工核对。",
+            f"素材线索：{material_hint[:120]}",
+        ],
+        "tags": [payload.platform, "爆款框架", "框架提取", topic[:24]],
+        "model": "local-fallback",
+        "source": "local-fallback",
+    }
+
+
+async def extract_framework(payload: FrameworkExtractRequest, materials: list[Material]) -> dict[str, Any]:
+    settings = get_settings()
+    fallback = _fallback_framework(payload, materials)
+    if not settings.openai_configured:
+        return fallback
+
+    messages = [
+        {
+            "role": "system",
+            "content": (
+                "你是爆款文案框架拆解师，负责从用户选题和本地素材中提炼可复用写作框架。"
+                "只输出 JSON，不要输出 Markdown 代码块。不要编造客户案例、报价、效果承诺。"
+            ),
+        },
+        {
+            "role": "user",
+            "content": json.dumps(
+                {
+                    "platform": payload.platform,
+                    "topic": payload.topic,
+                    "extra_requirement": payload.seed,
+                    "materials": _material_snippets(materials),
+                    "output_schema": {
+                        "title": "框架名称",
+                        "summary": "80 字内说明这个框架适合什么选题",
+                        "opening_hooks": ["开头钩子模板1", "开头钩子模板2", "开头钩子模板3"],
+                        "structure_steps": [
+                            {
+                                "name": "步骤名",
+                                "purpose": "这个步骤解决什么传播问题",
+                                "writing_tip": "落笔方式或句式提醒",
+                            }
+                        ],
+                        "reusable_rules": ["复用规则/边界/质检提醒"],
+                        "tags": ["平台", "领域", "框架类型"],
+                    },
+                    "requirements": [
+                        "structure_steps 4-7 步",
+                        "opening_hooks 3-6 条",
+                        "reusable_rules 4-8 条",
+                        "框架要能被之后生成文案直接调用",
+                    ],
+                },
+                ensure_ascii=False,
+            ),
+        },
+    ]
+
+    try:
+        content = await _chat_completion(messages, temperature=0.35)
+        parsed = _parse_json(content)
+        return {
+            "title": str(parsed.get("title") or fallback["title"]).strip()[:120],
+            "summary": str(parsed.get("summary") or fallback["summary"]).strip()[:260],
+            "opening_hooks": _normalize_string_list(parsed.get("opening_hooks"), limit=6) or fallback["opening_hooks"],
+            "structure_steps": _normalize_steps(parsed.get("structure_steps")),
+            "reusable_rules": _normalize_string_list(parsed.get("reusable_rules"), limit=8) or fallback["reusable_rules"],
+            "tags": _normalize_string_list(parsed.get("tags"), limit=8) or fallback["tags"],
+            "model": settings.openai_model,
+            "source": "model",
+        }
+    except Exception as exc:
+        fallback["reusable_rules"].append(f"模型调用失败，本次使用本地兜底框架：{exc}")
+        return fallback
 
 
 def _parse_json(content: str) -> dict[str, Any]:
