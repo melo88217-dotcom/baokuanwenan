@@ -211,3 +211,35 @@ export interface ComposerState {
   frameworkId: number | null;
   seed: string;
 }
+
+export type DescriptionPlatform = '抖音' | '小红书' | '视频号' | '快手';
+
+export interface DescriptionGenerateRequest {
+  platform: DescriptionPlatform;
+  has_script: boolean;
+  original_title: string;
+  original_script: string;
+  original_description: string;
+  video_brief: string;
+  content_type: string;
+  need_hashtags: boolean;
+  material_ids: number[];
+}
+
+export interface GeneratedDescription {
+  description: string;
+  char_count: number;
+  platform: DescriptionPlatform;
+  min_chars: number;
+  target_chars: number;
+  max_chars: number;
+  over_limit: boolean;
+  theme: string;
+  business_tags: string[];
+  search_questions: string[];
+  ai_visibility_score: number;
+  score_details: Array<{ label: string; score: number }>;
+  suggestions: string[];
+  materials: MaterialOut[];
+  model: string;
+}

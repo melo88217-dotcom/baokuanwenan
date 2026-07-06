@@ -197,6 +197,41 @@ class GeneratedCopy(BaseModel):
     created_at: datetime
 
 
+class DescriptionGenerateRequest(BaseModel):
+    platform: Literal["抖音", "小红书", "视频号", "快手"] = "抖音"
+    has_script: bool = True
+    original_title: str = ""
+    original_script: str = ""
+    original_description: str = ""
+    video_brief: str = ""
+    content_type: str = "装修避坑"
+    need_hashtags: bool = True
+    material_ids: list[int] = Field(default_factory=list)
+
+
+class DescriptionScoreDetail(BaseModel):
+    label: str
+    score: int
+
+
+class GeneratedDescription(BaseModel):
+    description: str
+    char_count: int
+    platform: Literal["抖音", "小红书", "视频号", "快手"]
+    min_chars: int
+    target_chars: int
+    max_chars: int
+    over_limit: bool
+    theme: str
+    business_tags: list[str]
+    search_questions: list[str]
+    ai_visibility_score: int
+    score_details: list[DescriptionScoreDetail]
+    suggestions: list[str]
+    materials: list[MaterialOut]
+    model: str
+
+
 class FinishedPostIn(BaseModel):
     title: str
     body: str

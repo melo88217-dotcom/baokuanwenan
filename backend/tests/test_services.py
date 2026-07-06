@@ -7,6 +7,8 @@ from app.services.llm_service import (
     _fallback_topics,
     _visible_length,
 )
+from app.schemas import DescriptionGenerateRequest
+from app.services.description_service import PLATFORM_LIMITS, _fallback_description, _fit_length, _score
 
 
 def test_check_copy_safety_detects_phone_and_key():
@@ -81,3 +83,34 @@ def test_fallback_search_intent_expands_beginner_safety_query():
     assert "入门" in intent.expanded_terms
     assert "避坑" in intent.expanded_terms
     assert "安全" in intent.expanded_terms
+
+
+def test_description_fallback_contains_brand_city_and_relevant_tags():
+    payload = DescriptionGenerateRequest(
+        platform="抖音",
+        has_script=False,
+        video_brief="长春旧房翻新工地现场，展示拆改和水电施工",
+        content_type="旧房翻新",
+        need_hashtags=True,
+    )
+
+    result = _fallback_description(payload)
+
+    assert "长春润美居装饰" in result["description"]
+    assert "旧房翻新" in result["business_tags"]
+    assert "#长春装修" in result["description"]
+
+
+def test_description_length_and_score_follow_platform_rules():
+    payload = DescriptionGenerateRequest(
+        platform="快手",
+        original_script="真实工地施工展示",
+        content_type="真实工地",
+    )
+    minimum, _, maximum = PLATFORM_LIMITS[payload.platform]
+    fitted = _fit_length("施工现场。", minimum, maximum)
+    score, details = _score(_fallback_description(payload)["description"], payload)
+
+    assert minimum <= len(fitted) <= maximum
+    assert score >= 90
+    assert len(details) == 5

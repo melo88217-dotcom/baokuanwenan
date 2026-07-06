@@ -1,11 +1,13 @@
 import type {
   ConfigStatus,
   CopyGenerateRequest,
+  DescriptionGenerateRequest,
   FinishedPost,
   FinishedPostPayload,
   FrameworkExtractRequest,
   FrameworkExtractResult,
   GeneratedCopy,
+  GeneratedDescription,
   MaterialSearchResponse,
   SafetyReport,
   SyncResult,
@@ -98,6 +100,10 @@ export const apiClient = {
     return request<MaterialSearchResponse>('/materials/search', { query: params });
   },
 
+  searchDescriptionMaterials(params?: { q?: string; limit?: number }) {
+    return request<MaterialSearchResponse>('/descriptions/materials/search', { query: params });
+  },
+
   listFrameworks(params?: { q?: string; limit?: number }) {
     return request<MaterialSearchResponse>('/frameworks', { query: params });
   },
@@ -122,6 +128,13 @@ export const apiClient = {
 
   generateCopy(payload: CopyGenerateRequest) {
     return request<GeneratedCopy>('/copy/generate', {
+      method: 'POST',
+      body: JSON.stringify(payload)
+    });
+  },
+
+  generateDescription(payload: DescriptionGenerateRequest) {
+    return request<GeneratedDescription>('/descriptions/generate', {
       method: 'POST',
       body: JSON.stringify(payload)
     });

@@ -13,11 +13,13 @@ from app.schemas import (
     ConfigStatus,
     CopyCheckRequest,
     CopyGenerateRequest,
+    DescriptionGenerateRequest,
     FrameworkExtractRequest,
     FrameworkExtractResult,
     FinishedPostIn,
     FinishedPostOut,
     GeneratedCopy,
+    GeneratedDescription,
     MaterialOut,
     MaterialSearchResponse,
     MaterialSourceStatus,
@@ -31,10 +33,13 @@ from app.schemas import (
 )
 from app.services.framework_service import extract_framework_to_library, list_frameworks, resolve_generation_frameworks
 from app.services.llm_service import generate_copy, rewrite_search_intent, suggest_topics
+from app.services.description_service import generate_description
 from app.services.material_service import (
     get_context_materials,
+    get_runmeiju_context_materials,
     material_to_out,
     search_materials_with_total,
+    search_runmeiju_materials,
     sync_materials,
 )
 from app.services.safety_service import check_copy_safety
@@ -192,6 +197,22 @@ async def search(
     )
 
 
+@router.get("/descriptions/materials/search", response_model=MaterialSearchResponse)
+def description_material_search(
+    q: str = Query(default=""),
+    limit: int = Query(default=5, ge=1, le=20),
+    db: Session = Depends(get_db),
+) -> MaterialSearchResponse:
+    result = search_runmeiju_materials(db, query=q, limit=limit)
+    return MaterialSearchResponse(
+        items=[material_to_out(match.material, match.score, match.reason) for match in result.matches],
+        total=result.total,
+        limit=limit,
+        query=q,
+        search_query=q,
+    )
+
+
 @router.post("/topics/suggest", response_model=list[TopicSuggestion])
 async def topics(payload: TopicSuggestRequest) -> list[TopicSuggestion]:
     return await suggest_topics(payload.seed, payload.platform, payload.limit)
@@ -293,6 +314,26 @@ async def generate(payload: CopyGenerateRequest, db: Session = Depends(get_db)) 
 
     risk_notes = [str(item) for item in result.get("risk_notes", []) if str(item).strip()]
     return _generation_to_out(generation, [material_to_out(item) for item in materials], risk_notes[0] if risk_notes else "")
+
+
+@router.post("/descriptions/generate", response_model=GeneratedDescription)
+async def descriptions_generate(payload: DescriptionGenerateRequest, db: Session = Depends(get_db)) -> GeneratedDescription:
+    source_text = " ".join(
+        part.strip()
+        for part in (payload.original_title, payload.original_script, payload.original_description, payload.video_brief)
+        if part.strip()
+    )
+    if not source_text:
+        raise HTTPException(status_code=400, detail={"code": "content_required", "message": "请填写原始文案或视频内容简述。"})
+
+    search_query = f"{payload.content_type} {source_text[:200]} 长春 润美居 装修"
+    materials = get_runmeiju_context_materials(db, search_query, payload.material_ids)
+    result = await generate_description(payload, materials)
+    return GeneratedDescription(
+        **result,
+        platform=payload.platform,
+        materials=[material_to_out(item) for item in materials],
+    )
 
 
 @router.post("/finished", response_model=FinishedPostOut)

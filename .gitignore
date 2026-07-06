@@ -50,3 +50,4 @@ Thumbs.db
 # Local launcher state and debug captures
 .project-ports.lock
 blank-debug*.png
+design-qa.md

@@ -8,8 +8,10 @@ from app.models import Material
 from app.services.material_service import (
     _score_material_relevance,
     get_context_materials,
+    get_runmeiju_context_materials,
     is_publishable_material,
     search_materials_with_total,
+    search_runmeiju_materials,
 )
 
 
@@ -187,5 +189,70 @@ def test_search_results_dedupe_duplicate_titles() -> None:
 
         assert result.total == 1
         assert len(result.matches) == 1
+    finally:
+        db.close()
+
+
+def test_runmeiju_search_never_returns_shared_codex_materials() -> None:
+    engine = create_engine("sqlite:///:memory:")
+    TestingSession = sessionmaker(bind=engine)
+    Base.metadata.create_all(bind=engine)
+    db = TestingSession()
+    try:
+        renovation = make_material(
+            "长春润美居旧房翻新施工要点",
+            "D:/vault/runmeiju/旧房翻新.md",
+            ["长春润美居装饰", "旧房翻新"],
+            "旧房翻新需要关注拆改、水电和施工管理。",
+        )
+        codex = make_material(
+            "Codex 工程实践",
+            "D:/vault/wiki/codex.md",
+            ["AI", "工程"],
+            "Codex 编程工程教程，也提到了改造和设计。",
+        )
+        db.add_all([renovation, codex])
+        db.commit()
+
+        result = search_runmeiju_materials(db, "旧房翻新 改造 设计", limit=5)
+
+        assert [match.material.id for match in result.matches] == [renovation.id]
+        assert 0 <= result.matches[0].score <= 100
+    finally:
+        db.close()
+
+
+def test_runmeiju_selected_ids_are_revalidated_server_side() -> None:
+    engine = create_engine("sqlite:///:memory:")
+    TestingSession = sessionmaker(bind=engine)
+    Base.metadata.create_all(bind=engine)
+    db = TestingSession()
+    try:
+        codex = make_material("Codex 教程", "D:/vault/codex.md", ["AI"], "AI 编程教程")
+        renovation = make_material("润美居真实工地", "D:/vault/runmeiju/site.md", ["装修"], "长春真实装修工地")
+        db.add_all([codex, renovation])
+        db.commit()
+
+        selected = get_runmeiju_context_materials(db, "装修", [codex.id, renovation.id])
+
+        assert [item.id for item in selected] == [renovation.id]
+    finally:
+        db.close()
+
+
+def test_runmeiju_search_does_not_fall_back_to_shared_library() -> None:
+    engine = create_engine("sqlite:///:memory:")
+    TestingSession = sessionmaker(bind=engine)
+    Base.metadata.create_all(bind=engine)
+    db = TestingSession()
+    try:
+        shared = make_material("装修通用知识", "D:/vault/shared.md", ["装修"], "旧房翻新施工通用资料。")
+        db.add(shared)
+        db.commit()
+
+        result = search_runmeiju_materials(db, "旧房翻新", limit=5)
+
+        assert result.matches == []
+        assert result.total == 0
     finally:
         db.close()

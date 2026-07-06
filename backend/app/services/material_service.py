@@ -22,6 +22,7 @@ QUERY_SPLIT_RE = re.compile(r"[\s,，、;；|/]+")
 TAG_SPACE_RE = re.compile(r"\s+")
 DIRECTORY_INDEX_SLUGS = frozenset({"tools", "sources", "questions", "people"})
 DIRECTORY_INDEX_FILENAMES = frozenset({"index.md", "_index.md"})
+RUNMEIJU_BRAND_TERMS = ("长春润美居装饰", "润美居装饰", "润美居")
 
 
 @dataclass
@@ -485,6 +486,58 @@ def get_materials_by_ids(db: Session, ids: list[int], limit: int = 8) -> list[Ma
         .all()
     )
     return [item for item in materials if is_publishable_material(item)][:limit]
+
+
+def _is_runmeiju_material(material: Material) -> bool:
+    if material.is_deleted:
+        return False
+    # Brand evidence must belong to the file identity, not a passing mention in
+    # a knowledge map or a generic article body.
+    identity = " ".join((Path(material.path).stem, material.title, _user_tag_text(material))).lower()
+    has_brand_evidence = any(term.lower() in identity for term in RUNMEIJU_BRAND_TERMS)
+    return has_brand_evidence and is_publishable_material(material)
+
+
+def _normalize_relevance_score(raw_score: int) -> int:
+    if raw_score <= 0:
+        return 0
+    return min(100, round(100 * raw_score / (raw_score + 180)))
+
+
+def search_runmeiju_materials(db: Session, query: str, limit: int = 5) -> MaterialSearchResult:
+    """Search only files with explicit Runmeiju brand evidence in the shared vault."""
+    stmt = db.query(Material).filter(Material.is_deleted.is_(False))
+    terms = _query_terms(query)
+    if terms:
+        clauses = []
+        for term in terms:
+            like = f"%{term}%"
+            clauses.extend((Material.title.like(like), Material.summary.like(like), Material.content.like(like), Material.tags.like(like)))
+        stmt = stmt.filter(or_(*clauses))
+
+    matches: list[MaterialMatch] = []
+    for material in stmt.all():
+        if not _is_runmeiju_material(material):
+            continue
+        raw_score, reason = _score_material_relevance(material, query)
+        if terms and raw_score <= 0:
+            continue
+        matches.append(MaterialMatch(material, _normalize_relevance_score(raw_score), reason))
+    matches.sort(key=lambda match: (match.score, match.material.updated_at or datetime.min), reverse=True)
+    matches = _dedupe_matches(matches)
+    return MaterialSearchResult(matches=matches[:limit], total=len(matches))
+
+
+def get_runmeiju_context_materials(db: Session, query: str, material_ids: list[int], limit: int = 5) -> list[Material]:
+    if material_ids:
+        selected = (
+            db.query(Material)
+            .filter(Material.id.in_(material_ids), Material.is_deleted.is_(False))
+            .limit(limit)
+            .all()
+        )
+        return [item for item in selected if _is_runmeiju_material(item)][:limit]
+    return [match.material for match in search_runmeiju_materials(db, query, limit).matches]
 
 
 AUTO_CONTEXT_MATERIAL_LIMIT = 5
