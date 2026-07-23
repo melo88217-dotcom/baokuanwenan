@@ -38,6 +38,8 @@ export interface MaterialOut {
   updated_at: string;
   match_score?: number;
   match_reason?: string;
+  geo_scope?: 'brand_fact' | 'renovation_knowledge' | 'pending' | 'unclassified';
+  public_use?: boolean;
 }
 
 export interface SearchIntent {
@@ -222,8 +224,39 @@ export interface DescriptionGenerateRequest {
   original_description: string;
   video_brief: string;
   content_type: string;
+  primary_search_question: string;
+  search_intent: string;
+  target_audience: string;
+  scene: string;
   need_hashtags: boolean;
+  hashtags: string[];
+  brand_material_ids: number[];
+  knowledge_material_ids: number[];
   material_ids: number[];
+}
+
+export interface DescriptionIntentSuggestion {
+  id: string;
+  question: string;
+  intent: string;
+  reason: string;
+  keywords: string[];
+}
+
+export interface GEOReadinessItem {
+  key: string;
+  label: string;
+  score: number;
+  maximum: number;
+  status: 'pass' | 'warn' | 'fail';
+  reason: string;
+}
+
+export interface GEOReadiness {
+  total: number;
+  publication_ready: boolean;
+  blocking_reasons: string[];
+  items: GEOReadinessItem[];
 }
 
 export interface GeneratedDescription {
@@ -242,4 +275,11 @@ export interface GeneratedDescription {
   suggestions: string[];
   materials: MaterialOut[];
   model: string;
+  primary_search_question: string;
+  search_intent: string;
+  target_audience: string;
+  brand_evidence: MaterialOut[];
+  knowledge_evidence: MaterialOut[];
+  blocked_evidence: MaterialOut[];
+  geo_readiness: GEOReadiness;
 }

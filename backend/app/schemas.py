@@ -49,6 +49,8 @@ class MaterialOut(BaseModel):
     updated_at: datetime
     match_score: int = 0
     match_reason: str = ""
+    geo_scope: Literal["brand_fact", "renovation_knowledge", "pending", "unclassified"] = "unclassified"
+    public_use: bool = False
 
 
 class SearchIntentOut(BaseModel):
@@ -205,13 +207,51 @@ class DescriptionGenerateRequest(BaseModel):
     original_description: str = ""
     video_brief: str = ""
     content_type: str = "装修避坑"
+    primary_search_question: str = ""
+    search_intent: str = ""
+    target_audience: str = ""
+    scene: str = ""
     need_hashtags: bool = True
+    hashtags: list[str] = Field(default_factory=list, max_length=12)
+    brand_material_ids: list[int] = Field(default_factory=list)
+    knowledge_material_ids: list[int] = Field(default_factory=list)
     material_ids: list[int] = Field(default_factory=list)
 
 
 class DescriptionScoreDetail(BaseModel):
     label: str
     score: int
+
+
+class DescriptionIntentSuggestRequest(BaseModel):
+    source_text: str = ""
+    content_type: str = "装修避坑"
+    target_audience: str = ""
+    scene: str = ""
+
+
+class DescriptionIntentSuggestion(BaseModel):
+    id: str
+    question: str
+    intent: str
+    reason: str
+    keywords: list[str] = Field(default_factory=list)
+
+
+class GEOReadinessItem(BaseModel):
+    key: str
+    label: str
+    score: int
+    maximum: int
+    status: Literal["pass", "warn", "fail"]
+    reason: str
+
+
+class GEOReadiness(BaseModel):
+    total: int
+    publication_ready: bool
+    blocking_reasons: list[str] = Field(default_factory=list)
+    items: list[GEOReadinessItem] = Field(default_factory=list)
 
 
 class GeneratedDescription(BaseModel):
@@ -230,6 +270,13 @@ class GeneratedDescription(BaseModel):
     suggestions: list[str]
     materials: list[MaterialOut]
     model: str
+    primary_search_question: str = ""
+    search_intent: str = ""
+    target_audience: str = ""
+    brand_evidence: list[MaterialOut] = Field(default_factory=list)
+    knowledge_evidence: list[MaterialOut] = Field(default_factory=list)
+    blocked_evidence: list[MaterialOut] = Field(default_factory=list)
+    geo_readiness: GEOReadiness
 
 
 class FinishedPostIn(BaseModel):

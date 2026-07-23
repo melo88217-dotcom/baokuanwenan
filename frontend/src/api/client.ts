@@ -2,6 +2,7 @@ import type {
   ConfigStatus,
   CopyGenerateRequest,
   DescriptionGenerateRequest,
+  DescriptionIntentSuggestion,
   FinishedPost,
   FinishedPostPayload,
   FrameworkExtractRequest,
@@ -100,8 +101,15 @@ export const apiClient = {
     return request<MaterialSearchResponse>('/materials/search', { query: params });
   },
 
-  searchDescriptionMaterials(params?: { q?: string; limit?: number }) {
+  searchDescriptionMaterials(params?: { q?: string; limit?: number; scope?: 'brand_fact' | 'renovation_knowledge' }) {
     return request<MaterialSearchResponse>('/descriptions/materials/search', { query: params });
+  },
+
+  suggestDescriptionIntents(payload: { source_text: string; content_type: string; target_audience?: string; scene?: string }) {
+    return request<DescriptionIntentSuggestion[]>('/descriptions/intent-suggestions', {
+      method: 'POST',
+      body: JSON.stringify(payload)
+    });
   },
 
   listFrameworks(params?: { q?: string; limit?: number }) {

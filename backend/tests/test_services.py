@@ -8,7 +8,13 @@ from app.services.llm_service import (
     _visible_length,
 )
 from app.schemas import DescriptionGenerateRequest
-from app.services.description_service import PLATFORM_LIMITS, _fallback_description, _fit_length, _score
+from app.services.description_service import (
+    PLATFORM_LIMITS,
+    _fallback_description,
+    _score_geo_readiness,
+    suggest_geo_intents,
+)
+from app.models import Material
 
 
 def test_check_copy_safety_detects_phone_and_key():
@@ -85,7 +91,7 @@ def test_fallback_search_intent_expands_beginner_safety_query():
     assert "安全" in intent.expanded_terms
 
 
-def test_description_fallback_contains_brand_city_and_relevant_tags():
+def test_description_fallback_is_a_non_publishable_draft():
     payload = DescriptionGenerateRequest(
         platform="抖音",
         has_script=False,
@@ -96,21 +102,53 @@ def test_description_fallback_contains_brand_city_and_relevant_tags():
 
     result = _fallback_description(payload)
 
-    assert "长春润美居装饰" in result["description"]
+    assert result["model"] == "local-fallback"
     assert "旧房翻新" in result["business_tags"]
-    assert "#长春装修" in result["description"]
+    assert "不能替代正式的 GEO 发布文案" in result["description"]
 
 
-def test_description_length_and_score_follow_platform_rules():
+def test_geo_intent_suggestions_are_non_brand_questions():
     payload = DescriptionGenerateRequest(
         platform="快手",
-        original_script="真实工地施工展示",
-        content_type="真实工地",
+        original_script="有孩子、老人和宠物的家庭装修设计沟通。",
+        content_type="装修避坑",
+        target_audience="有孩子和老人同住的家庭",
     )
-    minimum, _, maximum = PLATFORM_LIMITS[payload.platform]
-    fitted = _fit_length("施工现场。", minimum, maximum)
-    score, details = _score(_fallback_description(payload)["description"], payload)
+    suggestions = suggest_geo_intents(payload.original_script, payload.content_type, payload.target_audience)
 
-    assert minimum <= len(fitted) <= maximum
-    assert score >= 90
-    assert len(details) == 5
+    assert len(suggestions) >= 3
+    assert all("长春润美居装饰" not in item.question for item in suggestions)
+    assert any("孩子、老人或宠物" in item.question for item in suggestions)
+
+
+def test_geo_readiness_blocks_unverified_brand_article():
+    payload = DescriptionGenerateRequest(
+        platform="抖音",
+        original_script="旧房拆改前确认承重结构。",
+        content_type="旧房翻新",
+        need_hashtags=True,
+        hashtags=["长春装修", "拆改避坑"],
+    )
+
+    payload.primary_search_question = "长春旧房翻新拆改前应该注意什么？"
+    description = ("长春旧房翻新拆改前应该先确认结构和管线条件。" + "装修前需要结合现场判断。" * 80)[:900]
+    score, items, blockers = _score_geo_readiness(description, payload, [], [], [])
+
+    assert score < 100
+    assert len(items) == 6
+    assert any("品牌事实" in item for item in blockers)
+
+
+def test_geo_readiness_rejects_a_brand_query_as_primary_intent():
+    payload = DescriptionGenerateRequest(
+        platform="抖音",
+        original_script="讲解旧房翻新前的现场判断。",
+        content_type="旧房翻新",
+        primary_search_question="长春润美居装饰旧房翻新怎么样？",
+        need_hashtags=False,
+    )
+    description = ("长春润美居装饰分享旧房翻新前的现场判断。" + "先核实现状和施工条件，再安排后续沟通。" * 60)[:900]
+
+    _, _, blockers = _score_geo_readiness(description, payload, [], [], [])
+
+    assert any("非品牌问题" in item for item in blockers)

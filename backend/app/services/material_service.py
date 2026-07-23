@@ -23,6 +23,8 @@ TAG_SPACE_RE = re.compile(r"\s+")
 DIRECTORY_INDEX_SLUGS = frozenset({"tools", "sources", "questions", "people"})
 DIRECTORY_INDEX_FILENAMES = frozenset({"index.md", "_index.md"})
 RUNMEIJU_BRAND_TERMS = ("长春润美居装饰", "润美居装饰", "润美居")
+GEO_SCOPE_TAG = "geo_scope:"
+PUBLIC_USE_TAG = "public_use:"
 
 
 @dataclass
@@ -45,6 +47,13 @@ class MaterialMatch:
 class MaterialSearchResult:
     matches: list[MaterialMatch]
     total: int
+
+
+@dataclass
+class GeoMaterialContext:
+    brand_facts: list[Material]
+    renovation_knowledge: list[Material]
+    blocked: list[Material]
 
 
 def _json_list(value: str) -> list[str]:
@@ -73,6 +82,8 @@ def material_to_out(material: Material, match_score: int = 0, match_reason: str 
         updated_at=material.updated_at,
         match_score=match_score,
         match_reason=match_reason,
+        geo_scope=(material_geo_scope(material) if material_geo_scope(material) in {"brand_fact", "renovation_knowledge", "pending"} else "unclassified"),
+        public_use=material_public_use(material),
     )
 
 
@@ -130,6 +141,22 @@ def _user_tag_text(material: Material) -> str:
     system_tags = _system_tag_keys(material)
     tags = [tag for tag in _json_list(material.tags) if _tag_key(tag) not in system_tags]
     return " ".join(tags)
+
+
+def _material_tag_value(material: Material, prefix: str) -> str:
+    for tag in _json_list(material.tags):
+        normalized = _tag_key(tag)
+        if normalized.startswith(prefix):
+            return normalized.removeprefix(prefix).strip()
+    return ""
+
+
+def material_geo_scope(material: Material) -> str:
+    return _material_tag_value(material, GEO_SCOPE_TAG)
+
+
+def material_public_use(material: Material) -> bool:
+    return _material_tag_value(material, PUBLIC_USE_TAG) == "true"
 
 
 def _hit_count(text: str, terms: list[str]) -> int:
@@ -203,6 +230,10 @@ def _parse_tags(meta: dict[str, str], content: str) -> list[str]:
             tag = item.strip().strip("'\"")
             if tag:
                 tags.add(tag)
+    for key in ("geo_scope", "public_use"):
+        value = meta.get(key, "").strip().lower()
+        if value:
+            tags.add(f"{key}:{value}")
     return sorted(tags)
 
 
@@ -498,6 +529,24 @@ def _is_runmeiju_material(material: Material) -> bool:
     return has_brand_evidence and is_publishable_material(material)
 
 
+def is_brand_fact_material(material: Material) -> bool:
+    """Brand claims require explicit scope, public permission, and brand identity."""
+    return (
+        _is_runmeiju_material(material)
+        and material_geo_scope(material) == "brand_fact"
+        and material_public_use(material)
+    )
+
+
+def is_renovation_knowledge_material(material: Material) -> bool:
+    """General renovation knowledge may explain a topic but never prove a brand claim."""
+    return (
+        not material.is_deleted
+        and is_publishable_material(material)
+        and material_geo_scope(material) == "renovation_knowledge"
+    )
+
+
 def _normalize_relevance_score(raw_score: int) -> int:
     if raw_score <= 0:
         return 0
@@ -538,6 +587,47 @@ def get_runmeiju_context_materials(db: Session, query: str, material_ids: list[i
         )
         return [item for item in selected if _is_runmeiju_material(item)][:limit]
     return [match.material for match in search_runmeiju_materials(db, query, limit).matches]
+
+
+def _search_geo_scope(db: Session, query: str, predicate, limit: int = 5) -> list[Material]:
+    matches: list[MaterialMatch] = []
+    for material in db.query(Material).filter(Material.is_deleted.is_(False)).all():
+        if not predicate(material):
+            continue
+        raw_score, reason = _score_material_relevance(material, query)
+        if query.strip() and raw_score <= 0:
+            continue
+        matches.append(MaterialMatch(material, _normalize_relevance_score(raw_score), reason or "已按 GEO 分类纳入"))
+    matches.sort(key=lambda item: (item.score, item.material.updated_at or datetime.min), reverse=True)
+    return [match.material for match in _dedupe_matches(matches)[:limit]]
+
+
+def get_geo_context_materials(
+    db: Session,
+    query: str,
+    brand_ids: list[int],
+    knowledge_ids: list[int],
+    limit: int = 5,
+) -> GeoMaterialContext:
+    selected_ids = list(dict.fromkeys([*brand_ids, *knowledge_ids]))
+    selected = (
+        db.query(Material).filter(Material.id.in_(selected_ids), Material.is_deleted.is_(False)).all()
+        if selected_ids
+        else []
+    )
+    selected_by_id = {item.id: item for item in selected}
+
+    brand_facts = [selected_by_id[item_id] for item_id in brand_ids if item_id in selected_by_id and is_brand_fact_material(selected_by_id[item_id])][:limit]
+    renovation_knowledge = [selected_by_id[item_id] for item_id in knowledge_ids if item_id in selected_by_id and is_renovation_knowledge_material(selected_by_id[item_id])][:limit]
+
+    if not brand_ids:
+        brand_facts = _search_geo_scope(db, query, is_brand_fact_material, limit)
+    if not knowledge_ids:
+        renovation_knowledge = _search_geo_scope(db, query, is_renovation_knowledge_material, limit)
+
+    used_ids = {item.id for item in [*brand_facts, *renovation_knowledge]}
+    blocked = [item for item in selected if item.id not in used_ids][:limit]
+    return GeoMaterialContext(brand_facts=brand_facts, renovation_knowledge=renovation_knowledge, blocked=blocked)
 
 
 AUTO_CONTEXT_MATERIAL_LIMIT = 5

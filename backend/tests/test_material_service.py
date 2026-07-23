@@ -7,8 +7,11 @@ from app.db import Base
 from app.models import Material
 from app.services.material_service import (
     _score_material_relevance,
+    get_geo_context_materials,
     get_context_materials,
     get_runmeiju_context_materials,
+    is_brand_fact_material,
+    is_renovation_knowledge_material,
     is_publishable_material,
     search_materials_with_total,
     search_runmeiju_materials,
@@ -254,5 +257,72 @@ def test_runmeiju_search_does_not_fall_back_to_shared_library() -> None:
 
         assert result.matches == []
         assert result.total == 0
+    finally:
+        db.close()
+
+
+def test_geo_scopes_keep_public_brand_facts_and_renovation_knowledge_separate() -> None:
+    brand_fact = make_material(
+        "长春润美居装饰设计沟通流程",
+        "D:/vault/runmeiju/design-flow.md",
+        ["长春润美居装饰", "geo_scope:brand_fact", "public_use:true", "装修设计"],
+        "设计沟通流程的公开说明。",
+    )
+    knowledge = make_material(
+        "有孩子和老人家庭的装修动线",
+        "D:/vault/renovation/family-layout.md",
+        ["geo_scope:renovation_knowledge", "装修设计", "老人", "儿童"],
+        "儿童和老人同住时，应关注夜间动线、照明和防滑。",
+    )
+    pending = make_material(
+        "润美居内部案例草稿",
+        "D:/vault/runmeiju/private-case.md",
+        ["长春润美居装饰", "geo_scope:pending", "public_use:false"],
+        "未公开客户资料。",
+    )
+
+    assert is_brand_fact_material(brand_fact)
+    assert not is_brand_fact_material(knowledge)
+    assert is_renovation_knowledge_material(knowledge)
+    assert not is_renovation_knowledge_material(pending)
+
+
+def test_geo_context_revalidates_selected_scope_ids() -> None:
+    engine = create_engine("sqlite:///:memory:")
+    TestingSession = sessionmaker(bind=engine)
+    Base.metadata.create_all(bind=engine)
+    db = TestingSession()
+    try:
+        brand_fact = make_material(
+            "长春润美居装饰施工管理",
+            "D:/vault/runmeiju/site-management.md",
+            ["长春润美居装饰", "geo_scope:brand_fact", "public_use:true", "施工管理"],
+            "公开施工管理资料。",
+        )
+        knowledge = make_material(
+            "装修施工验收知识",
+            "D:/vault/renovation/acceptance.md",
+            ["geo_scope:renovation_knowledge", "施工管理", "验收"],
+            "施工验收应按节点确认。",
+        )
+        wrong_scope = make_material(
+            "待确认润美居案例",
+            "D:/vault/runmeiju/pending.md",
+            ["长春润美居装饰", "geo_scope:pending", "public_use:false"],
+            "待确认资料。",
+        )
+        db.add_all([brand_fact, knowledge, wrong_scope])
+        db.commit()
+
+        context = get_geo_context_materials(
+            db,
+            "长春装修施工管理",
+            brand_ids=[brand_fact.id, knowledge.id, wrong_scope.id],
+            knowledge_ids=[knowledge.id, brand_fact.id, wrong_scope.id],
+        )
+
+        assert [item.id for item in context.brand_facts] == [brand_fact.id]
+        assert [item.id for item in context.renovation_knowledge] == [knowledge.id]
+        assert [item.id for item in context.blocked] == [wrong_scope.id]
     finally:
         db.close()

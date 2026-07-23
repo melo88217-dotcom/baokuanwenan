@@ -8,12 +8,14 @@ from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
 from app.db import get_db
-from app.models import FinishedPost, Generation
+from app.models import FinishedPost, Generation, Material
 from app.schemas import (
     ConfigStatus,
     CopyCheckRequest,
     CopyGenerateRequest,
     DescriptionGenerateRequest,
+    DescriptionIntentSuggestRequest,
+    DescriptionIntentSuggestion,
     FrameworkExtractRequest,
     FrameworkExtractResult,
     FinishedPostIn,
@@ -33,13 +35,16 @@ from app.schemas import (
 )
 from app.services.framework_service import extract_framework_to_library, list_frameworks, resolve_generation_frameworks
 from app.services.llm_service import generate_copy, rewrite_search_intent, suggest_topics
-from app.services.description_service import generate_description
+from app.services.description_service import generate_description, suggest_geo_intents
 from app.services.material_service import (
     get_context_materials,
+    get_geo_context_materials,
     get_runmeiju_context_materials,
     material_to_out,
     search_materials_with_total,
     search_runmeiju_materials,
+    is_brand_fact_material,
+    is_renovation_knowledge_material,
     sync_materials,
 )
 from app.services.safety_service import check_copy_safety
@@ -200,17 +205,35 @@ async def search(
 @router.get("/descriptions/materials/search", response_model=MaterialSearchResponse)
 def description_material_search(
     q: str = Query(default=""),
+    scope: str = Query(default="brand_fact"),
     limit: int = Query(default=5, ge=1, le=20),
     db: Session = Depends(get_db),
 ) -> MaterialSearchResponse:
-    result = search_runmeiju_materials(db, query=q, limit=limit)
+    predicate = is_brand_fact_material if scope == "brand_fact" else is_renovation_knowledge_material
+    matches = []
+    for material in db.query(Material).filter(Material.is_deleted.is_(False)).all():
+        if predicate(material):
+            matches.append(material)
+    search_result = search_runmeiju_materials(db, query=q, limit=limit) if scope == "brand_fact" else None
+    if search_result is not None:
+        items = [material_to_out(match.material, match.score, match.reason) for match in search_result.matches if is_brand_fact_material(match.material)]
+        total = len(items)
+    else:
+        ranked = get_geo_context_materials(db, q, [], [], limit=limit).renovation_knowledge
+        items = [material_to_out(item, match_reason="已按装修专业知识分类") for item in ranked]
+        total = len([item for item in matches])
     return MaterialSearchResponse(
-        items=[material_to_out(match.material, match.score, match.reason) for match in result.matches],
-        total=result.total,
+        items=items,
+        total=total,
         limit=limit,
         query=q,
         search_query=q,
     )
+
+
+@router.post("/descriptions/intent-suggestions", response_model=list[DescriptionIntentSuggestion])
+def description_intent_suggestions(payload: DescriptionIntentSuggestRequest) -> list[DescriptionIntentSuggestion]:
+    return suggest_geo_intents(payload.source_text, payload.content_type, payload.target_audience, payload.scene)
 
 
 @router.post("/topics/suggest", response_model=list[TopicSuggestion])
@@ -326,13 +349,24 @@ async def descriptions_generate(payload: DescriptionGenerateRequest, db: Session
     if not source_text:
         raise HTTPException(status_code=400, detail={"code": "content_required", "message": "请填写原始文案或视频内容简述。"})
 
-    search_query = f"{payload.content_type} {source_text[:200]} 长春 润美居 装修"
-    materials = get_runmeiju_context_materials(db, search_query, payload.material_ids)
-    result = await generate_description(payload, materials)
+    search_query = " ".join(part for part in [payload.primary_search_question, payload.content_type, payload.target_audience, payload.scene, source_text[:200]] if part.strip())
+    context = get_geo_context_materials(
+        db,
+        search_query,
+        brand_ids=payload.brand_material_ids or payload.material_ids,
+        knowledge_ids=payload.knowledge_material_ids,
+    )
+    result = await generate_description(payload, context.brand_facts, context.renovation_knowledge)
     return GeneratedDescription(
         **result,
         platform=payload.platform,
-        materials=[material_to_out(item) for item in materials],
+        materials=[material_to_out(item) for item in [*context.brand_facts, *context.renovation_knowledge]],
+        primary_search_question=payload.primary_search_question,
+        search_intent=payload.search_intent,
+        target_audience=payload.target_audience,
+        brand_evidence=[material_to_out(item, match_reason="可用于品牌事实") for item in context.brand_facts],
+        knowledge_evidence=[material_to_out(item, match_reason="仅用于装修知识扩写") for item in context.renovation_knowledge],
+        blocked_evidence=[material_to_out(item, match_reason="分类或公开性不符合 GEO 品牌事实要求") for item in context.blocked],
     )
 
 
