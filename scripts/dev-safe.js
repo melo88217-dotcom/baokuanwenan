@@ -10,8 +10,8 @@ const env = loadEnv(path.join(root, ".env.development"));
 
 const frontendPort = numberEnv("FRONTEND_PORT");
 const backendPort = numberEnv("BACKEND_PORT");
-const frontendHost = env.FRONTEND_HOST || "0.0.0.0";
-const backendHost = env.BACKEND_HOST || "0.0.0.0";
+const frontendHost = env.FRONTEND_HOST || "127.0.0.1";
+const backendHost = env.BACKEND_HOST || "127.0.0.1";
 const backendUrl = env.VITE_BACKEND_URL || `http://localhost:${backendPort}`;
 
 let backendProcess;

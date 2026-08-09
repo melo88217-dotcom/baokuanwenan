@@ -496,7 +496,13 @@ async def generate_copy(payload: CopyGenerateRequest, materials: list[Material])
         return fallback
 
 
-async def _chat_completion(messages: list[dict[str, str]], temperature: float) -> str:
+async def _chat_completion(
+    messages: list[dict[str, str]],
+    temperature: float,
+    *,
+    timeout_seconds: float = 45,
+    model: str | None = None,
+) -> str:
     settings = get_settings()
     url = f"{settings.openai_base_url}/chat/completions"
     headers = {
@@ -504,11 +510,11 @@ async def _chat_completion(messages: list[dict[str, str]], temperature: float) -
         "Content-Type": "application/json",
     }
     payload = {
-        "model": settings.openai_model,
+        "model": model or settings.openai_model,
         "messages": messages,
         "temperature": temperature,
     }
-    async with httpx.AsyncClient(timeout=45) as client:
+    async with httpx.AsyncClient(timeout=timeout_seconds) as client:
         response = await client.post(url, headers=headers, json=payload)
         response.raise_for_status()
         data = response.json()

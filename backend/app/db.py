@@ -36,6 +36,7 @@ def _ensure_material_columns() -> None:
         "source_label": "source_label VARCHAR(128) DEFAULT 'Obsidian 素材库' NOT NULL",
         "source_type": "source_type VARCHAR(64) DEFAULT 'vault' NOT NULL",
         "source_priority": "source_priority INTEGER DEFAULT 0 NOT NULL",
+        "metadata_json": "metadata_json TEXT DEFAULT '{}' NOT NULL",
     }
 
     with engine.begin() as connection:

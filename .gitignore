@@ -8,6 +8,7 @@ __pycache__/
 *.pyo
 *.tsbuildinfo
 .pytest_cache/
+pytest-of-*/
 .mypy_cache/
 .ruff_cache/
 .venv/
@@ -38,6 +39,7 @@ uploads/
 logs/
 cache/
 .cache/
+.codegraph/
 tmp/
 temp/
 
