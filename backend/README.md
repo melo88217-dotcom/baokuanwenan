@@ -1,6 +1,6 @@
 # Backend
 
-FastAPI + SQLite backend for the local copywriting workbench. It handles material sync, Markdown search, AI generation, quality checks, and the finished-copy library.
+FastAPI + SQLite backend for the 长春润美居装饰 content workbench. It handles canonical brand context, material sync, Markdown search, AI generation, quality checks, and the finished-copy library.
 
 ## Setup
 
@@ -35,6 +35,7 @@ python -m pytest
 
 ## Notes
 
+- Canonical public brand facts and writing boundaries live in `app/brand_profile.py`; all generation workflows should import from it instead of duplicating brand copy.
 - Local SQLite files live under `LOCAL_DATA_DIR`, defaulting to `./data` from the project root.
 - Real API keys must stay in `.env`; `.env.example` contains examples only.
 - The backend sends only retrieved material snippets to the AI provider, not the full material library.

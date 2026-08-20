@@ -3,6 +3,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
+from app.brand_profile import BRAND_NAME, normalize_public_brand_names
 from app.schemas import SafetyIssue, SafetyReport
 
 
@@ -45,6 +46,16 @@ def _mask(value: str) -> str:
 
 def _collect_matches(copy: str, forbidden_words: list[str]) -> list[SafetyMatch]:
     matches: list[SafetyMatch] = []
+
+    if normalize_public_brand_names(copy) != copy:
+        matches.append(
+            SafetyMatch(
+                "品牌名称不统一",
+                "中",
+                "检测到历史名称或简称",
+                f"公司及品牌名称统一改为“{BRAND_NAME}”；个人 IP 可保留规范称呼。",
+            )
+        )
 
     for label, pattern, suggestion in SECRET_PATTERNS:
         for found in re.findall(pattern, copy):
@@ -98,5 +109,5 @@ def check_copy_safety(copy: str, forbidden_words: list[str] | None = None) -> Sa
             )
             for match in matches[:20]
         ],
-        checked_items=["禁用词", "隐私信息", "密钥凭据", "夸大承诺", "平台敏感表达"],
+        checked_items=["品牌名称", "禁用词", "隐私信息", "密钥凭据", "夸大承诺", "平台敏感表达"],
     )

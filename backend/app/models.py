@@ -22,6 +22,7 @@ class Material(Base):
     tags: Mapped[str] = mapped_column(Text, default="[]")
     summary: Mapped[str] = mapped_column(Text, default="")
     content: Mapped[str] = mapped_column(Text, default="")
+    metadata_json: Mapped[str] = mapped_column(Text, default="{}")
     content_hash: Mapped[str] = mapped_column(String(64), index=True)
     mtime: Mapped[float] = mapped_column(Float, default=0)
     is_deleted: Mapped[bool] = mapped_column(Boolean, default=False, index=True)

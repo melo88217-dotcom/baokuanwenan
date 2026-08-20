@@ -44,6 +44,8 @@ class Settings:
     openai_api_key: str
     openai_base_url: str
     openai_model: str
+    geo_article_model: str
+    geo_article_web_search_enabled: bool
     obsidian_vault_path: Path
     material_sources: tuple[MaterialSource, ...]
     local_data_dir: Path
@@ -186,6 +188,8 @@ def get_settings() -> Settings:
         openai_api_key=os.getenv("OPENAI_API_KEY", ""),
         openai_base_url=os.getenv("OPENAI_BASE_URL", "https://api.openai.com/v1").rstrip("/"),
         openai_model=os.getenv("OPENAI_MODEL", "gpt-5.5"),
+        geo_article_model=os.getenv("GEO_ARTICLE_MODEL", "gpt-5.6").strip() or "gpt-5.6",
+        geo_article_web_search_enabled=os.getenv("GEO_ARTICLE_WEB_SEARCH_ENABLED", "true").strip().lower() not in {"0", "false", "no", "off"},
         obsidian_vault_path=obsidian_vault_path,
         material_sources=material_sources,
         local_data_dir=local_data_dir,

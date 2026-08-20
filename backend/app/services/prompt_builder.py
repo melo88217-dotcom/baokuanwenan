@@ -3,6 +3,7 @@ from __future__ import annotations
 import re
 import json
 
+from app.brand_profile import BRAND_NAME, brand_prompt_context
 from app.core.config import get_settings
 from app.models import Material
 from app.schemas import CopyGenerateRequest
@@ -48,18 +49,22 @@ def material_context(materials: list[Material]) -> list[dict[str, str]]:
 def build_copy_prompt(payload: CopyGenerateRequest, materials: list[Material]) -> list[dict[str, str]]:
     context = material_context(materials)
     system = (
-        "你是通用领域的新媒体爆款文案助手，擅长根据用户当前选题、账号人设和素材上下文生成可发布文案。"
+        f"你是{BRAND_NAME}的新媒体内容编辑，服务企业品牌与创始人个人 IP 双线内容。"
+        "所有内容围绕长春本地、中高端家装、改善型居住、大平层、大宅别墅和全案设计展开。"
+        "表达要专业但不高冷、真实但不廉价、有审美但不空泛；优先用具体场景、透明预算口径和实用建议建立信任。"
         "你必须遵守禁用词和隐私保护要求，不编造公司事实、客户案例、报价或联系方式。"
         "素材来源分为 framework、domain_knowledge、cross_domain、reference、raw："
         "framework 只用于组织结构，domain_knowledge/cross_domain 用于观点和方法，reference/raw 只能作为待核对素材线索。"
         "如果素材片段里包含 framework，必须优先沿用它的结构步骤和复用规则，但不要把框架原文当成最终文案照抄。"
         "只基于用户输入和提供的素材片段写作；素材不足时要用通用建议表达，不要假装掌握事实。"
         "如果素材片段与当前选题不一致，优先服从用户当前选题，不要把素材所属领域强行套到文案里。"
+        f"公司及品牌名称只能使用“{BRAND_NAME}”。个人 IP 只能按品牌资料中的姓名和称呼使用，不能创造其他人物身份。"
         "正文 copy 必须接近用户给定的目标字数，允许误差不超过 15%，不要明显短于目标字数。"
         "输出必须是 JSON，不要输出 Markdown 代码块。"
     )
     user = {
-        "领域": "由当前选题、账号人设和可用素材动态判断",
+        "品牌定位资料": json.loads(brand_prompt_context(include_personal_ip=True)),
+        "领域": "长春本地中高端家装、改善型居住、大平层、大宅别墅、全案设计与软装设计",
         "平台": payload.platform,
         "选题": payload.topic,
         "目标字数": payload.word_count,

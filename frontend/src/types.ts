@@ -38,8 +38,23 @@ export interface MaterialOut {
   updated_at: string;
   match_score?: number;
   match_reason?: string;
-  geo_scope?: 'brand_fact' | 'renovation_knowledge' | 'pending' | 'unclassified';
+  geo_scope?: 'brand_fact' | 'brand_candidate' | 'renovation_knowledge' | 'pending' | 'unclassified';
   public_use?: boolean;
+  suggested_scope?: 'brand_fact' | 'renovation_knowledge' | '';
+  review_status?: string;
+  source_file?: string;
+}
+
+export type GeoEvidenceReviewAction = 'approve_brand_fact' | 'approve_renovation_knowledge' | 'reject';
+
+export interface BrandFactReviewBatch {
+  batch_id: string;
+  label: string;
+  action_group: string;
+  attribution_kind: string;
+  item_count: number;
+  requires_sample_validation: boolean;
+  items: MaterialOut[];
 }
 
 export interface SearchIntent {
@@ -52,6 +67,7 @@ export interface SearchIntent {
 export interface MaterialSearchResponse {
   items: MaterialOut[];
   total: number;
+  catalog_total?: number | null;
   limit: number;
   query: string;
   search_query: string;
@@ -282,4 +298,183 @@ export interface GeneratedDescription {
   knowledge_evidence: MaterialOut[];
   blocked_evidence: MaterialOut[];
   geo_readiness: GEOReadiness;
+}
+
+export interface GeoArticleGenerateRequest {
+  primary_question: string;
+  target_audience: string;
+  local_scenarios: string[];
+  publish_url: string;
+  use_web_research: boolean;
+  brand_material_ids: number[];
+  knowledge_material_ids: number[];
+}
+
+export interface GeoArticleSource {
+  title: string;
+  url: string;
+  source_type: 'official' | 'standard' | 'local_material' | 'web';
+  note: string;
+}
+
+export interface GeoArticleEvidenceBinding {
+  material_id: number;
+  title: string;
+  claim: string;
+  evidence_type: 'brand_fact' | 'case' | 'knowledge';
+  supporting_material_ids: number[];
+  source_file: string;
+}
+
+export interface GeoArticleEvidenceStatus {
+  fact_cards_total: number;
+  fact_cards_public: number;
+  case_cards_total: number;
+  case_cards_public: number;
+  legacy_candidate_rows_blocked: number;
+  expected_fact_cards: number;
+  expected_case_cards: number;
+  database_ready: boolean;
+}
+
+export interface GeoEvidenceCard {
+  id: number;
+  card_id: string;
+  card_type: 'fact' | 'case';
+  title: string;
+  status: string;
+  public_use: boolean;
+  allowed_claim: string;
+  project_reference: string;
+  source_file: string;
+  source_note: string;
+  source_anchor: string;
+  source_excerpt: string;
+  verification_level: string;
+  conflict_risk: string;
+  review_reason: string;
+  required_evidence: string;
+  required_clarification: string;
+  superseded_by: string;
+  review_action_allowed: boolean;
+  review_action_reason: string;
+  updated_at: string;
+}
+
+export interface GeoEvidenceCardListResponse {
+  cards: GeoEvidenceCard[];
+  total: number;
+}
+
+export interface GeoFactCandidate {
+  id: number;
+  title: string;
+  candidate_claim: string;
+  source_evidence: string;
+  risk_note: string;
+  source_file: string;
+  action_group: string;
+  recommendation: string;
+  triage_reasons: string[];
+  duplicate_count: number;
+  ai_decision: string;
+  ai_group_key: string;
+  ai_group_count: number;
+  ai_covered_card_id: string;
+  ai_draft_title: string;
+  ai_draft_claim: string;
+  ai_evidence_summary: string;
+  ai_reason: string;
+  ai_confidence: number;
+  updated_at: string;
+}
+
+export interface GeoFactCandidateListResponse {
+  candidates: GeoFactCandidate[];
+  total: number;
+  pending_brand_candidate_total: number;
+  recommendation_counts: Record<string, number>;
+  strict_duplicate_item_total: number;
+  ai_organization_counts: Record<string, number>;
+  ai_organized_total: number;
+  ai_remaining_total: number;
+  ai_human_review_group_total: number;
+}
+
+export interface AICandidateOrganizationResponse {
+  processed: number;
+  failed: number;
+  remaining: number;
+  model: string;
+  errors: string[];
+  total: number;
+  organized: number;
+  decision_counts: Record<string, number>;
+  human_review_group_total: number;
+}
+
+export interface AICandidateAutoPromotionResponse {
+  facts_created: number;
+  cases_created: number;
+  candidates_promoted: number;
+  skipped_groups: number;
+  filenames: string[];
+  errors: string[];
+  sync: SyncResult;
+}
+
+export interface FormalFactCardCreateRequest {
+  source_material_id: number;
+  source_material_ids: number[];
+  title: string;
+  allowed_claim: string;
+  evidence_confirmed: boolean;
+  public_permission_confirmed: boolean;
+  no_conflict_confirmed: boolean;
+}
+
+export interface FormalFactCardCreateResponse {
+  card: GeoEvidenceCard;
+  filename: string;
+  sync: SyncResult;
+}
+
+export interface FormalEvidenceCardReviewRequest {
+  public_statement: string;
+  resolution_note: string;
+  evidence_note: string;
+  clarification_note: string;
+  evidence_confirmed: boolean;
+  public_permission_confirmed: boolean;
+  no_conflict_confirmed: boolean;
+}
+
+export interface FormalEvidenceCardReviewResponse {
+  card: GeoEvidenceCard;
+  filename: string;
+  sync: SyncResult;
+}
+
+export interface GeoArticleReadiness {
+  total: number;
+  publication_ready: boolean;
+  blocking_reasons: string[];
+  items: GEOReadinessItem[];
+}
+
+export interface GeneratedGeoArticle {
+  title: string;
+  article_markdown: string;
+  article_html: string;
+  schema_json_ld: Record<string, unknown>;
+  sources: GeoArticleSource[];
+  evidence_bindings: GeoArticleEvidenceBinding[];
+  brand_evidence: MaterialOut[];
+  knowledge_evidence: MaterialOut[];
+  blocked_evidence: MaterialOut[];
+  publication_checklist: string[];
+  doubao_retest_plan: string[];
+  geo_readiness: GeoArticleReadiness;
+  model: string;
+  web_research_used: boolean;
 }

@@ -1,4 +1,7 @@
 import type {
+  AICandidateAutoPromotionResponse,
+  AICandidateOrganizationResponse,
+  BrandFactReviewBatch,
   ConfigStatus,
   CopyGenerateRequest,
   DescriptionGenerateRequest,
@@ -9,6 +12,17 @@ import type {
   FrameworkExtractResult,
   GeneratedCopy,
   GeneratedDescription,
+  GeneratedGeoArticle,
+  FormalEvidenceCardReviewRequest,
+  FormalEvidenceCardReviewResponse,
+  FormalFactCardCreateRequest,
+  FormalFactCardCreateResponse,
+  GeoArticleEvidenceStatus,
+  GeoArticleGenerateRequest,
+  GeoEvidenceCardListResponse,
+  GeoEvidenceReviewAction,
+  GeoFactCandidateListResponse,
+  MaterialOut,
   MaterialSearchResponse,
   SafetyReport,
   SyncResult,
@@ -101,11 +115,73 @@ export const apiClient = {
     return request<MaterialSearchResponse>('/materials/search', { query: params });
   },
 
-  searchDescriptionMaterials(params?: { q?: string; limit?: number; scope?: 'brand_fact' | 'renovation_knowledge' }) {
+  searchDescriptionMaterials(params?: { q?: string; limit?: number; scope?: 'brand_fact' | 'brand_candidate' | 'renovation_knowledge' | 'review_pending' }) {
     return request<MaterialSearchResponse>('/descriptions/materials/search', { query: params });
   },
 
-  suggestDescriptionIntents(payload: { source_text: string; content_type: string; target_audience?: string; scene?: string }) {
+  searchGeoArticleMaterials(params?: { q?: string; limit?: number }) {
+    return request<MaterialSearchResponse>('/geo-articles/materials/search', { query: params });
+  },
+
+  getGeoArticleEvidenceStatus() {
+    return request<GeoArticleEvidenceStatus>('/geo-articles/evidence-status');
+  },
+
+  listGeoFactCards(params?: { kind?: 'all' | 'fact' | 'case'; public_status?: 'all' | 'public' | 'blocked'; q?: string; limit?: number }) {
+    return request<GeoEvidenceCardListResponse>('/geo-articles/fact-cards', { query: params });
+  },
+
+  listGeoFactCandidates(params?: { q?: string; recommendation?: string; organization?: string; collapse_ai_groups?: boolean; limit?: number; offset?: number }) {
+    return request<GeoFactCandidateListResponse>('/geo-articles/fact-candidates', { query: params });
+  },
+
+  organizeGeoFactCandidates(payload: { batch_size?: number; force?: boolean } = {}) {
+    return request<AICandidateOrganizationResponse>('/geo-articles/fact-candidates/ai-organize', {
+      method: 'POST',
+      body: JSON.stringify({ batch_size: payload.batch_size ?? 60, force: payload.force ?? false })
+    });
+  },
+
+  autoPromoteGeoFactCandidates(payload: { public_permission_confirmed: boolean }) {
+    return request<AICandidateAutoPromotionResponse>('/geo-articles/fact-candidates/auto-promote', {
+      method: 'POST',
+      body: JSON.stringify(payload)
+    });
+  },
+
+  createGeoFactCard(payload: FormalFactCardCreateRequest) {
+    return request<FormalFactCardCreateResponse>('/geo-articles/fact-cards', {
+      method: 'POST',
+      body: JSON.stringify(payload)
+    });
+  },
+
+  approveGeoEvidenceCard(materialId: number, payload: FormalEvidenceCardReviewRequest) {
+    return request<FormalEvidenceCardReviewResponse>(`/geo-articles/fact-cards/${materialId}/approve`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload)
+    });
+  },
+
+  reviewDescriptionMaterial(materialId: number, action: GeoEvidenceReviewAction) {
+    return request<MaterialOut>(`/descriptions/materials/${materialId}/review`, {
+      method: 'PATCH',
+      body: JSON.stringify({ action })
+    });
+  },
+
+  getBrandFactReviewBatches() {
+    return request<BrandFactReviewBatch[]>('/descriptions/materials/review-batches');
+  },
+
+  approveBrandFactReviewBatch(batchId: string) {
+    return request<{ batch_id: string; approved_count: number }>(
+      `/descriptions/materials/review-batches/${batchId}/approve-brand-facts`,
+      { method: 'PATCH' }
+    );
+  },
+
+  suggestDescriptionIntents(payload: { source_text: string; content_type: string; target_audience?: string; scene?: string; excluded_questions?: string[] }) {
     return request<DescriptionIntentSuggestion[]>('/descriptions/intent-suggestions', {
       method: 'POST',
       body: JSON.stringify(payload)
@@ -143,6 +219,13 @@ export const apiClient = {
 
   generateDescription(payload: DescriptionGenerateRequest) {
     return request<GeneratedDescription>('/descriptions/generate', {
+      method: 'POST',
+      body: JSON.stringify(payload)
+    });
+  },
+
+  generateGeoArticle(payload: GeoArticleGenerateRequest) {
+    return request<GeneratedGeoArticle>('/geo-articles/generate', {
       method: 'POST',
       body: JSON.stringify(payload)
     });

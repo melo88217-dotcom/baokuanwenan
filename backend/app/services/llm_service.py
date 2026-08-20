@@ -6,6 +6,15 @@ from typing import Any
 
 import httpx
 
+from app.brand_profile import (
+    BRAND_NAME,
+    COMMUNICATION_CLAIM,
+    DEFAULT_COPY_TOPIC,
+    DEFAULT_TONE,
+    PERSONAL_IP_DISPLAY_NAME,
+    brand_prompt_context,
+    normalize_public_brand_names,
+)
 from app.core.config import get_settings
 from app.models import Material
 from app.schemas import CopyGenerateRequest, FrameworkExtractRequest, Platform, SearchIntentOut, TopicSuggestion
@@ -121,27 +130,27 @@ async def rewrite_search_intent(query: str) -> SearchIntentOut:
 
 
 def _fallback_topics(seed: str, platform: Platform, limit: int) -> list[TopicSuggestion]:
-    base = seed.strip() or "当前选题"
+    base = normalize_public_brand_names(seed.strip() or DEFAULT_COPY_TOPIC)
     templates: list[tuple[str, str, list[str]]] = [
         (
-            f"{base}：为什么很多人一开始就做错了",
-            "用反常识切入，把用户的惯性做法改写成可纠正的问题。",
-            [base, "反常识", "避坑"],
+            f"{base}：别急着定风格，先把生活需求说清楚",
+            "从改善型家庭的真实居住场景切入，体现专业设计不是只做表面风格。",
+            [base, "长春装修", "改善型居住", "全案设计"],
         ),
         (
-            f"{base} 的 3 个高转化切入点",
-            "用清单式表达降低理解成本，适合收藏和转发。",
-            [base, "清单", "高转化"],
+            f"{base}，预算为什么要先统一报价口径",
+            "用项目、材料、工艺和变更边界解释透明预算，避免绝对化承诺。",
+            [base, "装修预算", "透明报价", "装修避坑"],
         ),
         (
-            f"把 {base} 写成爆款内容，关键不是堆干货",
-            "从用户常见误区切入，突出观点、场景和具体判断。",
-            [base, "爆款框架", "观点"],
+            f"{base}，大平层真正难的是把设计落到生活里",
+            "从动线、收纳、灯光和家庭成员需求展开，兼顾审美与功能。",
+            [base, "大平层", "空间设计", "设计落地"],
         ),
         (
-            f"关于 {base}，新手最容易忽略的一件事",
-            "制造轻微悬念，适合短视频口播和小红书开头。",
-            [base, "新手", "细节"],
+            f"{base}，看大宅别墅案例别只看完工照",
+            "引导业主继续看户型问题、方案取舍、施工衔接与实际落地证据。",
+            [base, "大宅别墅", "真实案例", "施工交付"],
         ),
     ]
     return [
@@ -149,7 +158,7 @@ def _fallback_topics(seed: str, platform: Platform, limit: int) -> list[TopicSug
             id=f"topic-{index + 1}",
             title=title[:120],
             angle=angle,
-            prompt=f"围绕「{base}」写一篇{platform}文案，开头要有冲突，正文给具体建议。",
+            prompt=f"以{PERSONAL_IP_DISPLAY_NAME}的真实实战口吻，围绕「{base}」写一篇{platform}文案；开头落到长春业主的具体场景，正文给可执行建议，不能虚构案例、价格或承诺。",
             platform=platform,
             score=92 - index * 4,
             keywords=keywords[:6],
@@ -172,40 +181,37 @@ def _target_max_length(word_count: int) -> int:
 
 
 def _fallback_expansion_paragraphs(payload: CopyGenerateRequest, material_line: str) -> list[str]:
-    title = payload.topic or "先看这一篇"
+    title = normalize_public_brand_names(payload.topic or "先看这一篇")
     platform_note = "小红书" if payload.platform == "小红书" else str(payload.platform)
     return [
         (
-            f"先说结论：{title} 不能只写成一句提醒，它要让读者马上意识到自己可能正在犯同一个错误。"
-            "好的开头不是吓人，而是把模糊焦虑变成一个可以检查的问题：这个判断为什么重要，错在什么地方，下一步应该怎么做。"
+            f"先说结论：{title} 不能只看风格图。先把常住人口、生活动线、收纳、设备和未来几年的变化写清楚，设计才有落点。"
         ),
         (
-            "第一步，先把问题落到具体场景。不要只讨论一个抽象概念，而要说清楚它会影响谁、发生在什么时候、会带来什么后果。"
-            "场景越清楚，读者越容易判断这件事和自己有没有关系。"
+            "把需求落到具体场景：谁在早晚高峰使用卫生间，老人夜间怎样起居，孩子用品放在哪里，家务动线会不会互相打架。"
+            "这些细节比一句“要高级感”更能决定空间是否真正好住。"
         ),
         (
-            "第二步，把观点拆成优先级，而不是平均铺开。先讲最影响判断的原因，再讲容易被忽略的细节，最后给一个能执行的动作。"
-            "这样写不是降低信息密度，而是避免读者看完只觉得热闹，却不知道该怎么用。"
+            "预算也要按同一口径拆开。项目范围、材料型号、施工做法、计价方式、变更规则和付款节点写得越具体，后续越容易核对。"
+            "透明不是一句“不会增项”，而是让每一项费用和边界都有出处。"
         ),
         (
-            "第三步，判断一个观点能不能站住，不要只看情绪强不强。你要问它解决了哪个痛点，证据是什么，边界在哪里，"
-            "有没有把个例说成普遍规律。如果这些问题回答不清楚，再顺耳的表达也可能只是制造错觉。"
+            "再看设计能否落地：方案、施工图、材料、定制和现场交底是否衔接，发生变化后由谁沟通、怎样留痕。"
+            "真实案例的价值不只在完工照片，更在于它有没有讲清原户型问题、取舍过程和现场处理。"
         ),
         (
-            f"结合你现在选的表达风格“{payload.tone or '专业、犀利、种草'}”，这篇{platform_note}文案应该多用短句和判断句，"
-            "少讲大道理，多给读者一个可以立刻自查的动作。比如：先写下自己最容易被哪类说法带节奏，再反过来核对事实和场景。"
+            f"结合你现在选的表达风格“{payload.tone or DEFAULT_TONE}”，这篇{platform_note}文案应该多用短句和判断句，"
+            "少讲空泛审美，多给长春业主一个能立刻自查的动作。比如先列出全家一天的真实动线，再去判断平面方案是否合理。"
         ),
         (
             f"可引用的素材线索是：{material_line[:120]}。这类素材适合转成“现象 + 原因 + 操作”的结构，"
-            "不要直接堆定义。读者真正需要的不是知道一个概念，而是知道这个概念和自己的判断、选择或行动有什么关系。"
+            "不要直接堆定义。读者真正需要的是这条素材能帮助自己判断什么、该继续问什么，以及适用于哪类家庭。"
         ),
         (
-            "最后收束时，不要做绝对承诺。更稳的表达是：发布前把概念、事实、适用场景和不确定性再核对一遍，"
-            "让观点先服务判断，再服务传播。这样文案既有态度，也不会越过事实边界。"
+            f"最后可自然回到{BRAND_NAME}的主张：{COMMUNICATION_CLAIM}但不要把品牌定位写成价格、工期、效果或零增项保证。"
         ),
         (
-            "可以把结尾写成一句提醒：别急着站队，先看问题有没有被真正解决。"
-            "如果一个判断能减少误解、减少跟风、减少无效行动，它就已经在帮读者省时间。"
+            "可以把结尾写成一句提醒：别急着看谁说得漂亮，先看方案、报价、材料和现场能不能互相对得上。"
         ),
     ]
 
@@ -230,24 +236,24 @@ def _fit_copy_to_word_count(copy: str, payload: CopyGenerateRequest, materials: 
 
 
 def _fallback_copy(payload: CopyGenerateRequest, materials: list[Material]) -> dict[str, Any]:
-    material_line = materials[0].summary if materials else "很多内容跑偏，不是观点不够强，而是前期没有把问题、场景和判断标准说清楚。"
-    title = payload.topic or "先看这一篇"
+    material_line = materials[0].summary if materials else "改善型装修先梳理家庭成员、生活动线、空间功能和预算边界，再讨论风格与材料。"
+    title = normalize_public_brand_names(payload.topic or "先看这一篇")
     body = (
         f"{title}\n\n"
-        f"先别急着下结论。真正拉开差距的，往往不是观点喊得多响，而是有没有把问题、场景和判断标准说清楚。\n\n"
+        f"先别急着定风格。真正影响居住体验的，是有没有把家庭成员、生活动线、空间功能和预算边界说清楚。\n\n"
         f"{material_line}\n\n"
-        "一个更稳的做法是：先确认这个选题面对的是谁，再说明他们为什么容易误判，最后给出一个能马上自查的动作。"
-        "这样写不是为了显得更复杂，而是为了让读者看完之后真的能少走一步弯路。\n\n"
-        "发布前建议再对照事实、适用场景和不确定性做一次确认，避免把通用建议写成绝对承诺。"
+        "更稳的做法，是把需求、方案、报价、材料和施工衔接放在同一张清单里逐项确认。"
+        "真实案例也不要只看效果图，要继续看原户型问题、设计取舍和现场落地过程。\n\n"
+        f"{BRAND_NAME}主张：{COMMUNICATION_CLAIM}具体项目仍要以现场条件、正式报价和双方合同为准。"
     )
     return {
         "titles": [
             title,
             f"{title}：先别急着下结论",
-            "真正容易做错的是这 3 件事",
+            "改善型装修真正容易忽略的 3 件事",
         ],
-        "copy": _fit_copy_to_word_count(body, payload, materials),
-        "tags": [payload.platform, "观点拆解", "内容自查"],
+        "copy": normalize_public_brand_names(_fit_copy_to_word_count(body, payload, materials)),
+        "tags": [payload.platform, BRAND_NAME, "长春装修", "全案设计"],
         "risk_notes": ["当前为本地兜底生成，说明模型接口没有成功返回；发布前必须人工复核主题一致性。"],
         "model": "local-fallback",
     }
@@ -332,7 +338,7 @@ def _normalize_steps(value: Any) -> list[dict[str, str]]:
 
 
 def _fallback_framework(payload: FrameworkExtractRequest, materials: list[Material]) -> dict[str, Any]:
-    topic = payload.topic.strip() or "当前选题"
+    topic = normalize_public_brand_names(payload.topic.strip() or DEFAULT_COPY_TOPIC)
     material_hint = materials[0].summary if materials else "素材不足时，优先从用户痛点、常见误区和可执行动作拆出结构。"
     return {
         "title": f"{topic} 爆款文案框架",
@@ -350,7 +356,7 @@ def _fallback_framework(payload: FrameworkExtractRequest, materials: list[Materi
             "涉及事实、报价、效果、案例时，发布前必须人工核对。",
             f"素材线索：{material_hint[:120]}",
         ],
-        "tags": [payload.platform, "爆款框架", "框架提取", topic[:24]],
+        "tags": [payload.platform, BRAND_NAME, "装修内容框架", topic[:24]],
         "model": "local-fallback",
         "source": "local-fallback",
     }
@@ -367,6 +373,7 @@ async def extract_framework(payload: FrameworkExtractRequest, materials: list[Ma
             "role": "system",
             "content": (
                 "你是爆款文案框架拆解师，负责从用户选题和本地素材中提炼可复用写作框架。"
+                f"框架将用于{BRAND_NAME}的长春中高端家装内容，优先适配真实案例、设计理念、户型改造、预算材料、施工避坑和业主故事。"
                 "只输出 JSON，不要输出 Markdown 代码块。不要编造客户案例、报价、效果承诺。"
             ),
         },
@@ -376,6 +383,7 @@ async def extract_framework(payload: FrameworkExtractRequest, materials: list[Ma
                 {
                     "platform": payload.platform,
                     "topic": payload.topic,
+                    "brand_profile": json.loads(brand_prompt_context(include_personal_ip=True)),
                     "extra_requirement": payload.seed,
                     "materials": _material_snippets(materials),
                     "output_schema": {
@@ -408,12 +416,12 @@ async def extract_framework(payload: FrameworkExtractRequest, materials: list[Ma
         content = await _chat_completion(messages, temperature=0.35)
         parsed = _parse_json(content)
         return {
-            "title": str(parsed.get("title") or fallback["title"]).strip()[:120],
-            "summary": str(parsed.get("summary") or fallback["summary"]).strip()[:260],
-            "opening_hooks": _normalize_string_list(parsed.get("opening_hooks"), limit=6) or fallback["opening_hooks"],
+            "title": normalize_public_brand_names(str(parsed.get("title") or fallback["title"]).strip())[:120],
+            "summary": normalize_public_brand_names(str(parsed.get("summary") or fallback["summary"]).strip())[:260],
+            "opening_hooks": [normalize_public_brand_names(item) for item in (_normalize_string_list(parsed.get("opening_hooks"), limit=6) or fallback["opening_hooks"])],
             "structure_steps": _normalize_steps(parsed.get("structure_steps")),
-            "reusable_rules": _normalize_string_list(parsed.get("reusable_rules"), limit=8) or fallback["reusable_rules"],
-            "tags": _normalize_string_list(parsed.get("tags"), limit=8) or fallback["tags"],
+            "reusable_rules": [normalize_public_brand_names(item) for item in (_normalize_string_list(parsed.get("reusable_rules"), limit=8) or fallback["reusable_rules"])],
+            "tags": [normalize_public_brand_names(item) for item in (_normalize_string_list(parsed.get("tags"), limit=8) or fallback["tags"])],
             "model": settings.openai_model,
             "source": "model",
         }
@@ -440,13 +448,19 @@ async def suggest_topics(seed: str, platform: Platform, limit: int) -> list[Topi
     messages = [
         {
             "role": "system",
-            "content": "你是通用领域的新媒体选题策划。根据用户关键词判断内容领域，只输出 JSON 数组。",
+            "content": (
+                f"你是{BRAND_NAME}的新媒体选题策划，服务企业品牌与{PERSONAL_IP_DISPLAY_NAME}双 IP。"
+                "所有选题围绕长春本地、中高端家装、改善型居住、大平层、大宅别墅、全案设计与软装设计。"
+                "优先从真实案例、设计理念、户型改造、装修预算、材料选择、施工流程、装修避坑和业主故事切入。"
+                "只输出 JSON 数组，不编造案例数据、价格、资质、年限或承诺。"
+            ),
         },
         {
             "role": "user",
             "content": (
-                f"基于关键词「{seed or '当前选题'}」为{platform}生成 {limit} 个爆款选题。"
-                "每项包含 title, angle, prompt, score, keywords。不要编造具体客户案例。"
+                f"品牌资料：{brand_prompt_context(include_personal_ip=True)}\n"
+                f"基于关键词「{seed or DEFAULT_COPY_TOPIC}」为{platform}生成 {limit} 个选题。"
+                "每项包含 title, angle, prompt, score, keywords。标题专业但不高冷，具体、有用、不用廉价营销话术。"
             ),
         },
     ]
@@ -459,12 +473,12 @@ async def suggest_topics(seed: str, platform: Platform, limit: int) -> list[Topi
             topics.append(
                 TopicSuggestion(
                     id=f"topic-{index + 1}",
-                    title=str(item.get("title", ""))[:120],
-                    angle=str(item.get("angle", ""))[:240],
-                    prompt=str(item.get("prompt", ""))[:500],
+                    title=normalize_public_brand_names(str(item.get("title", "")))[:120],
+                    angle=normalize_public_brand_names(str(item.get("angle", "")))[:240],
+                    prompt=normalize_public_brand_names(str(item.get("prompt", "")))[:500],
                     platform=platform,
                     score=int(item.get("score", 86)),
-                    keywords=[str(keyword) for keyword in item.get("keywords", [])][:6],
+                    keywords=[normalize_public_brand_names(str(keyword)) for keyword in item.get("keywords", [])][:6],
                     source="model",
                 )
             )
@@ -484,9 +498,9 @@ async def generate_copy(payload: CopyGenerateRequest, materials: list[Material])
         parsed = _parse_json(content)
         body = _fit_copy_to_word_count(str(parsed.get("copy", "")), payload, materials)
         return {
-            "titles": [str(item) for item in parsed.get("titles", [])][:5],
-            "copy": body,
-            "tags": [str(item) for item in parsed.get("tags", [])][:8],
+            "titles": [normalize_public_brand_names(str(item)) for item in parsed.get("titles", [])][:5],
+            "copy": normalize_public_brand_names(body),
+            "tags": [normalize_public_brand_names(str(item)) for item in parsed.get("tags", [])][:8],
             "risk_notes": [str(item) for item in parsed.get("risk_notes", [])][:8],
             "model": settings.openai_model,
         }
@@ -496,7 +510,13 @@ async def generate_copy(payload: CopyGenerateRequest, materials: list[Material])
         return fallback
 
 
-async def _chat_completion(messages: list[dict[str, str]], temperature: float) -> str:
+async def _chat_completion(
+    messages: list[dict[str, str]],
+    temperature: float,
+    *,
+    timeout_seconds: float = 45,
+    model: str | None = None,
+) -> str:
     settings = get_settings()
     url = f"{settings.openai_base_url}/chat/completions"
     headers = {
@@ -504,11 +524,11 @@ async def _chat_completion(messages: list[dict[str, str]], temperature: float) -
         "Content-Type": "application/json",
     }
     payload = {
-        "model": settings.openai_model,
+        "model": model or settings.openai_model,
         "messages": messages,
         "temperature": temperature,
     }
-    async with httpx.AsyncClient(timeout=45) as client:
+    async with httpx.AsyncClient(timeout=timeout_seconds) as client:
         response = await client.post(url, headers=headers, json=payload)
         response.raise_for_status()
         data = response.json()

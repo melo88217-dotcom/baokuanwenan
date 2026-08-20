@@ -5,7 +5,7 @@ import { TopicSuggestions } from './TopicSuggestions';
 
 const platforms: Platform[] = ['通用', '抖音', '小红书', '视频号', '快手', '公众号', '今日头条'];
 const wordPresets = [300, 450, 800, 1200];
-const tonePresets = ['专业', '犀利', '种草', '高转化'];
+const tonePresets = ['专业', '真实', '有审美', '有温度'];
 
 interface TaskComposerProps {
   composer: ComposerState;
