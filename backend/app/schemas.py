@@ -5,6 +5,15 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
+from app.brand_profile import (
+    DEFAULT_FORBIDDEN_WORDS,
+    DEFAULT_HASHTAGS,
+    DEFAULT_LOCAL_SCENARIOS,
+    DEFAULT_PERSONA,
+    DEFAULT_TARGET_AUDIENCE,
+    DEFAULT_TONE,
+)
+
 
 Platform = Literal["通用", "抖音", "小红书", "视频号", "快手", "公众号", "今日头条"]
 
@@ -122,9 +131,9 @@ class CopyGenerateRequest(BaseModel):
     platform: Platform = "小红书"
     topic: str
     word_count: int = Field(default=300, ge=50, le=3000)
-    persona: str = ""
-    tone: str = "专业、犀利、种草"
-    forbidden_words: list[str] = Field(default_factory=list)
+    persona: str = DEFAULT_PERSONA
+    tone: str = DEFAULT_TONE
+    forbidden_words: list[str] = Field(default_factory=lambda: list(DEFAULT_FORBIDDEN_WORDS))
     material_ids: list[int] = Field(default_factory=list)
     framework_mode: Literal["auto", "manual", "random", "none"] = "auto"
     framework_id: int | None = None
@@ -229,13 +238,13 @@ class DescriptionGenerateRequest(BaseModel):
     original_script: str = ""
     original_description: str = ""
     video_brief: str = ""
-    content_type: str = "装修避坑"
+    content_type: str = "全案设计"
     primary_search_question: str = ""
     search_intent: str = ""
-    target_audience: str = ""
+    target_audience: str = DEFAULT_TARGET_AUDIENCE
     scene: str = ""
     need_hashtags: bool = True
-    hashtags: list[str] = Field(default_factory=list, max_length=12)
+    hashtags: list[str] = Field(default_factory=lambda: list(DEFAULT_HASHTAGS), max_length=12)
     brand_material_ids: list[int] = Field(default_factory=list)
     knowledge_material_ids: list[int] = Field(default_factory=list)
     material_ids: list[int] = Field(default_factory=list)
@@ -248,8 +257,8 @@ class DescriptionScoreDetail(BaseModel):
 
 class DescriptionIntentSuggestRequest(BaseModel):
     source_text: str = ""
-    content_type: str = "装修避坑"
-    target_audience: str = ""
+    content_type: str = "全案设计"
+    target_audience: str = DEFAULT_TARGET_AUDIENCE
     scene: str = ""
     excluded_questions: list[str] = Field(default_factory=list, max_length=12)
 
@@ -306,10 +315,10 @@ class GeneratedDescription(BaseModel):
 class GeoArticleGenerateRequest(BaseModel):
     """Inputs for a crawlable, evidence-bound GEO article draft."""
 
-    primary_question: str = "长春装修公司怎么选？"
-    target_audience: str = "准备装修的长春业主"
+    primary_question: str = "长春改善型家庭做全案装修要先看什么？"
+    target_audience: str = DEFAULT_TARGET_AUDIENCE
     local_scenarios: list[str] = Field(
-        default_factory=lambda: ["采暖期施工", "旧房翻新", "改善型户型"]
+        default_factory=lambda: list(DEFAULT_LOCAL_SCENARIOS)
     )
     publish_url: str = ""
     use_web_research: bool = True

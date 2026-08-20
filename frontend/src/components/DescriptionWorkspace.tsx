@@ -8,10 +8,11 @@ import type {
   BrandFactReviewBatch, ConfigStatus, DescriptionGenerateRequest, DescriptionIntentSuggestion,
   DescriptionPlatform, GeneratedDescription, GeoEvidenceReviewAction, MaterialOut
 } from '../types';
+import { brandProfile } from '../data/brandProfile';
 
 const platforms: DescriptionPlatform[] = ['抖音', '小红书', '视频号', '快手'];
-const contentTypes = ['装修设计', '装修避坑', '旧房翻新', '施工工地', '品牌服务', '其他'];
-const scenarioOptions = ['旧房翻新', '有孩子', '老人同住', '养宠物', '采暖期', '婚房设计', '收纳不足'];
+const contentTypes = [...brandProfile.contentTypes];
+const scenarioOptions = [...brandProfile.scenarioOptions];
 const reviewActionLabels: Record<GeoEvidenceReviewAction, string> = {
   approve_brand_fact: '已批准为品牌事实',
   approve_renovation_knowledge: '已归入装修知识',
@@ -21,9 +22,9 @@ const reviewActionLabels: Record<GeoEvidenceReviewAction, string> = {
 const initialForm: DescriptionGenerateRequest = {
   platform: '抖音', has_script: true, original_title: '',
   original_script: '这条视频想讲装修设计不是先问客户喜欢什么风格，而是先了解常住人口、孩子年龄、是否和老人同住、是否养宠物，再规划未来几年住得舒服、用得顺手的空间。',
-  original_description: '', video_brief: '', content_type: '装修设计',
-  primary_search_question: '', search_intent: '', target_audience: '', scene: '',
-  need_hashtags: true, hashtags: ['长春装修', '长春装修设计', '长春润美居装饰'],
+  original_description: '', video_brief: '', content_type: '全案设计',
+  primary_search_question: '', search_intent: '', target_audience: brandProfile.defaultAudience, scene: '',
+  need_hashtags: true, hashtags: [...brandProfile.defaultHashtags],
   brand_material_ids: [], knowledge_material_ids: [], material_ids: []
 };
 
@@ -283,7 +284,7 @@ export function DescriptionWorkspace() {
   return (
     <div className="description-page">
       <header className="description-topbar">
-        <div><h1>长春润美居装饰｜豆包 GEO 作品描述生成器</h1><p>围绕非品牌搜索问题，生成有证据的 500–900 字本地装修 GEO 长文</p></div>
+        <div><h1>{brandProfile.brandName}｜豆包 GEO 作品描述生成器</h1><p>{brandProfile.communicationClaim}生成有证据的 500–900 字长春中高端家装内容。</p></div>
         <div className="description-status">
           <span className="status-chip hot"><Database size={14}/>品牌事实 当前 {brandCounts.matched} / 全库 {brandCounts.catalog}</span>
           <span className="status-chip candidate"><FileText size={14}/>待审核 当前 {reviewCounts.matched} / 全库 {reviewCounts.catalog}</span>
@@ -317,7 +318,7 @@ export function DescriptionWorkspace() {
             <div className="tag-editor"><div className="tag-preview">{form.hashtags.map(tag => <span key={tag}>#{tag}<button type="button" onClick={() => setForm({...form, hashtags: form.hashtags.filter(item => item !== tag)})}>×</button></span>)}</div><div className="tag-add"><input value={tagDraft} onChange={e => setTagDraft(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); addTag(); } }} placeholder="输入标签后回车添加" maxLength={25}/><button type="button" onClick={addTag}>添加</button></div></div>
           </FieldStep>
           <FieldStep n="6" title="GEO 证据匹配" aside={<button className="mini-refresh" onClick={() => void refreshGeoContext()}><RefreshCw size={13}/>更新</button>}>
-            <EvidenceSelector title="品牌事实：只可用于描述润美居实际做法" kind="brand" items={brandFacts} selectedIds={form.brand_material_ids} onToggle={toggleEvidence}/>
+            <EvidenceSelector title={`品牌事实：只可用于描述${brandProfile.brandName}实际做法`} kind="brand" items={brandFacts} selectedIds={form.brand_material_ids} onToggle={toggleEvidence}/>
             <EvidenceReviewQueue
               items={reviewItems}
               total={reviewCounts.catalog}

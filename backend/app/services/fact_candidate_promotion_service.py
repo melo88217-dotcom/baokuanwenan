@@ -10,6 +10,7 @@ from pathlib import Path
 
 from sqlalchemy.orm import Session
 
+from app.brand_profile import BRAND_NAME, normalize_public_brand_names
 from app.models import Material
 from app.services.fact_candidate_organizer_service import (
     AI_ORGANIZATION_VERSION,
@@ -165,7 +166,7 @@ def _eligible(candidate) -> tuple[bool, str]:
     if len(title) < 2 or len(claim) < 12 or len(candidate.evidence.strip()) < 12:
         return False, "标题、正式表述或原文证据不完整"
     if not is_owned_runmeiju_source_file(source_file):
-        return False, "来源不属于已确认的润美居公司资料目录"
+        return False, f"来源不属于已确认的{BRAND_NAME}公司资料目录"
     if PRIVATE_DATA_RE.search(f"{claim} {candidate.evidence}"):
         return False, "包含需要单独确认的个人信息"
     if BLOCKED_DRAFT_RE.search(claim):
@@ -219,7 +220,7 @@ def _write_card(
             "---",
             f"type: {card_type}",
             "geo_scope: brand_fact",
-            "brand_name: 长春润美居装饰",
+            f"brand_name: {BRAND_NAME}",
             "status: approved",
             "public_use: true",
             "public_permission: true",
@@ -284,7 +285,7 @@ def auto_promote_ai_candidates(
     case_directory: Path | None = None,
 ) -> CandidateAutoPromotionResult:
     if not public_permission_confirmed:
-        raise CandidateAutoPromotionError("必须明确授权使用润美居公司资料自动创建公开事实卡和案例卡。")
+        raise CandidateAutoPromotionError(f"必须明确授权使用{BRAND_NAME}公司资料自动创建公开事实卡和案例卡。")
 
     fact_dir = (fact_directory or _formal_fact_directory()).resolve()
     case_dir = (case_directory or (fact_dir.parent / "cases")).resolve()
@@ -332,8 +333,8 @@ def auto_promote_ai_candidates(
         )
         representative = candidates[0]
         metadata = _metadata(representative.material)
-        title = _compact(metadata.get("ai_draft_title") or representative.material.title, 80)
-        claim = _compact(metadata.get("ai_draft_claim") or representative.claim, 280)
+        title = normalize_public_brand_names(_compact(metadata.get("ai_draft_title") or representative.material.title, 80))
+        claim = normalize_public_brand_names(_compact(metadata.get("ai_draft_claim") or representative.claim, 280))
         normalized_title = _normalized_key(title)
         if not normalized_title or normalized_title in existing_titles:
             skipped_groups += 1

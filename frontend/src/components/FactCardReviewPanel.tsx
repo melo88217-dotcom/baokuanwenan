@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { AlertTriangle, ArrowLeft, CheckCircle2, FileCheck2, FilePlus2, LoaderCircle, RefreshCw, Search, ShieldCheck, Sparkles, Unlock } from 'lucide-react';
 import { ApiError, apiClient } from '../api/client';
+import { brandProfile } from '../data/brandProfile';
 import type { GeoEvidenceCard, GeoFactCandidate } from '../types';
 
 type CardKind = 'all' | 'fact' | 'case';
@@ -374,7 +375,7 @@ export function FactCardReviewPanel({ onBack }: { onBack: () => void }) {
                   <label className="formal-confirm"><input type="checkbox" checked={permissionConfirmed} onChange={event => setPermissionConfirmed(event.target.checked)} />我已确认这条内容可以对外公开使用。</label>
                   <label className="formal-confirm"><input type="checkbox" checked={conflictConfirmed} onChange={event => setConflictConfirmed(event.target.checked)} />我已确认它是当前有效事实，不与已有正式卡冲突或被替代。</label>
                   <button className="create-formal-card" onClick={() => void createCard()} disabled={!canCreate || creating}><FilePlus2 size={16}/>{creating ? '正在创建并同步…' : '创建正式事实卡'}</button>
-                </div> : <div className="candidate-no-create"><strong>这组不直接创建事实卡</strong><span>{selectedCandidate.ai_decision === 'covered_existing' ? `已有 ${selectedCandidate.ai_covered_card_id || '正式卡'} 覆盖，不必重复建卡。` : selectedCandidate.ai_decision === 'knowledge' ? '它更适合作为通用装修知识，不应写成润美居公司事实。' : selectedCandidate.ai_decision === 'exclude' ? '当前证据只支持排除或留档，不建议进入公开资料。' : '这组涉及敏感信息或案例归属，需要先补证据，再进入正式卡复审。'}</span></div>}
+                </div> : <div className="candidate-no-create"><strong>这组不直接创建事实卡</strong><span>{selectedCandidate.ai_decision === 'covered_existing' ? `已有 ${selectedCandidate.ai_covered_card_id || '正式卡'} 覆盖，不必重复建卡。` : selectedCandidate.ai_decision === 'knowledge' ? `它更适合作为通用装修知识，不应写成${brandProfile.brandName}公司事实。` : selectedCandidate.ai_decision === 'exclude' ? '当前证据只支持排除或留档，不建议进入公开资料。' : '这组涉及敏感信息或案例归属，需要先补证据，再进入正式卡复审。'}</span></div>}
               </> : <div className="candidate-placeholder"><FilePlus2 size={28}/><strong>选择一条候选开始审核</strong><span>系统只会从“可进入人工建卡”的候选创建正式卡；其他候选会显示其不能建卡的原因。</span></div>}
             </div>
           </div>

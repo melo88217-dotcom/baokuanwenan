@@ -587,7 +587,7 @@ def test_rebuild_applies_company_source_rule_to_future_unbranded_video_accounts(
         derived = db.query(Material).filter(Material.source_key == "geo_evidence").one()
         metadata = json.loads(derived.metadata_json)
         assert metadata["brand_attribution"] == "长春润美居装饰"
-        assert metadata["brand_display_name"] == "长春润美居装饰团队"
+        assert metadata["brand_display_name"] == "长春润美居装饰"
         assert is_brand_candidate_material(derived)
         assert not is_brand_fact_material(derived)
     finally:

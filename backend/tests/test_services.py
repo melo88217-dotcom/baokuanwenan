@@ -255,7 +255,8 @@ def test_geo_description_blocks_internal_disclaimers_and_hides_account_labels() 
     messages = _model_messages(payload, [], [])
 
     assert any("资料、审核或发布过程说明" in item for item in blockers)
-    assert "长春润美居装饰团队" in messages[0]["content"]
+    assert "公司及品牌名称只能使用“长春润美居装饰”" in messages[0]["content"]
+    assert "长春装修静姐（润美居）" in messages[0]["content"]
     assert "账号名、个人姓名、员工角色" in messages[0]["content"]
     assert "company_content_topic" in messages[0]["content"]
 

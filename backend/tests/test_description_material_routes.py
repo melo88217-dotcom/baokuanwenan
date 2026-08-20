@@ -156,7 +156,7 @@ def test_company_source_rule_route_leaves_safe_owned_evidence_pending() -> None:
         refreshed = db.get(Material, candidate.id)
         assert refreshed is not None
         metadata = json.loads(refreshed.metadata_json)
-        assert metadata["brand_display_name"] == "长春润美居装饰团队"
+        assert metadata["brand_display_name"] == "长春润美居装饰"
         assert metadata["review_status"] == "pending"
         assert "public_use:false" in json.loads(refreshed.tags)
         assert metadata.get("brand_fact_kind") is None

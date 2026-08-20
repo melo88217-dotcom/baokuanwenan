@@ -5,6 +5,15 @@ import math
 import re
 from typing import Any
 
+from app.brand_profile import (
+    BRAND_NAME,
+    DEFAULT_HASHTAGS,
+    PERSONAL_IP_DISPLAY_NAME,
+    PERSONAL_IP_NAME,
+    brand_prompt_context,
+    contains_brand_reference,
+    normalize_public_brand_names,
+)
 from app.core.config import get_settings
 from app.models import Material
 from app.schemas import DescriptionGenerateRequest, DescriptionIntentSuggestion
@@ -26,6 +35,11 @@ PLATFORM_TONES = {
 }
 
 CONTENT_TAGS = {
+    "中高端整装": ["中高端整装", "改善型居住", "全案落地"],
+    "全案设计": ["全案设计", "设计施工", "落地交付"],
+    "大平层设计": ["大平层设计", "空间规划", "改善型居住"],
+    "大宅别墅": ["大宅别墅", "全案设计", "空间美学"],
+    "软装设计": ["软装设计", "空间审美", "整体搭配"],
     "装修设计": ["装修设计", "生活方式", "空间规划"],
     "施工工地": ["施工管理", "真实工地", "工地验收"],
     "品牌服务": ["装修服务", "本地装修", "公司信任"],
@@ -58,6 +72,9 @@ SOURCE_ANCHOR_GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("家庭成员", ("孩子", "儿童", "老人", "宠物", "三代", "同住")),
     ("生活需求", ("生活", "生活需求", "真实需求", "生活方式", "生活习惯", "日常习惯", "怎么度过", "适合自己", "住得舒服", "用得顺手")),
     ("装修设计", ("装修设计", "设计", "装修", "怎么装", "装才", "装出")),
+    ("全案设计", ("全案设计", "全案", "设计施工", "整装", "整体设计")),
+    ("软装设计", ("软装", "家具搭配", "灯具搭配", "窗帘", "饰品搭配")),
+    ("中高端", ("中高端", "改善型", "品质装修", "居住品质")),
     ("空间规划", ("空间规划", "空间", "布局", "动线")),
     ("收纳", ("收纳", "储物", "柜体", "柜子")),
     ("灯光", ("灯光", "照明", "无主灯")),
@@ -78,7 +95,7 @@ def _clean_hashtags(tags: list[str]) -> list[str]:
     cleaned: list[str] = []
     seen: set[str] = set()
     for tag in tags:
-        value = re.sub(r"\s+", "", str(tag).replace("#", "").strip())[:24]
+        value = normalize_public_brand_names(re.sub(r"\s+", "", str(tag).replace("#", "").strip()))[:24]
         if value and value not in seen:
             seen.add(value)
             cleaned.append(value)
@@ -206,7 +223,8 @@ def _intent_model_messages(
                 "你模拟普通长春业主在豆包等生成式搜索平台上的真实搜索。先理解视频原文到底在解决什么问题，"
                 "再生成 3 个主搜索问题。不能根据内容分类机械拼接，也不能把多个关键词堆在一起。"
                 "每个问题必须以“长春”开头，紧接一个言简意赅的核心问题；使用自然口语，控制在 12 到 26 个汉字，"
-                "不得包含润美居或任何品牌名，不得写成标题、营销话术、公司推荐或专业术语清单。"
+                f"不得包含{BRAND_NAME}、{PERSONAL_IP_NAME}或任何品牌名，不得写成标题、营销话术、公司推荐或专业术语清单。"
+                "问题优先落到改善型居住、大平层、大宅别墅、全案设计、软装、预算、材料、施工或真实居住场景。"
                 "三个问题要围绕同一个原文重点，从不同的真实搜索角度提问，并且每个问题都必须明确带出原文中的核心对象、"
                 "生活需求或具体顾虑。禁止使用“装修前考虑什么、装修怎么更合适、装修容易忽略什么”这类脱离原文也成立的泛问题。"
                 "只输出 JSON。"
@@ -220,6 +238,7 @@ def _intent_model_messages(
                     "auxiliary_content_type": content_type,
                     "target_audience": target_audience,
                     "scene": scene,
+                    "brand_content_scope": json.loads(brand_prompt_context(include_personal_ip=True)),
                     "do_not_repeat": excluded_questions[:12],
                     "output_schema": {
                         "questions": [
@@ -272,7 +291,7 @@ async def generate_geo_intents(
                 question += "？"
             if (
                 not question.startswith(LOCAL_CITY)
-                or "润美居" in question
+                or contains_brand_reference(question)
                 or question in seen
                 or not 8 <= len(question) <= 32
                 or (
@@ -326,11 +345,10 @@ def _evidence_payload(materials: list[Material], *, evidence_type: str) -> list[
                 "summary": item.summary[:260],
                 "quote": (item.content or item.summary)[:700],
                 "evidence_type": evidence_type,
-                # Source accounts are intentionally not exposed to the writing
-                # model. The owner has confirmed they are company materials and
-                # wants one outward-facing name, not account/person labels.
-                "brand_name": metadata.get("brand_attribution", "长春润美居装饰"),
-                "brand_display_name": metadata.get("brand_display_name", "长春润美居装饰团队"),
+                # Source account labels are not exposed. Company attribution is
+                # normalized to the canonical public brand name.
+                "brand_name": normalize_public_brand_names(metadata.get("brand_attribution", BRAND_NAME)),
+                "brand_display_name": BRAND_NAME,
                 "brand_fact_kind": metadata.get("brand_fact_kind", "direct_brand_fact"),
                 "brand_fact_writing_rule": metadata.get("brand_fact_writing_rule", ""),
             }
@@ -348,7 +366,7 @@ def _fallback_description(payload: DescriptionGenerateRequest) -> dict[str, Any]
             "当前未能取得可用于发布的模型结果。本篇只能作为待补资料草稿，不能替代正式的 GEO 发布文案。"
         ),
         "theme": payload.content_type,
-        "business_tags": ["长春装修", payload.content_type],
+        "business_tags": [*DEFAULT_HASHTAGS[:2], payload.content_type],
         "search_questions": [question],
         "suggestions": ["请检查大模型连接，并补齐已公开的品牌事实与装修专业知识资料。"],
         "brand_claim_ids": [],
@@ -394,7 +412,7 @@ def _brand_coverage_sections(text: str) -> int:
         return 0
     section_length = max(1, math.ceil(len(text) / 3))
     return sum(
-        "长春润美居装饰" in text[start : start + section_length]
+        BRAND_NAME in text[start : start + section_length]
         for start in range(0, len(text), section_length)
     )
 
@@ -426,7 +444,7 @@ def _score_geo_readiness(
     company_question_supported = not company_question or _has_company_selection_support(source)
     brand_ids = {item.id for item in brand_facts}
     verified_claims = bool(brand_claim_ids) and set(brand_claim_ids).issubset(brand_ids)
-    brand_mention_count = description.count("长春润美居装饰")
+    brand_mention_count = description.count(BRAND_NAME)
     brand_coverage_sections = _brand_coverage_sections(description)
     brand_integrated = verified_claims and brand_mention_count >= 3 and brand_coverage_sections >= 3
     has_local_context = "长春" in description and any(marker in description for marker in ["采暖", "老房", "旧房", "动线", "收纳", "家庭", "施工", "设计"])
@@ -435,8 +453,8 @@ def _score_geo_readiness(
 
     if not question:
         blockers.append("请选择一个主搜索问题后再生成。")
-    elif "润美居" in question:
-        blockers.append("主搜索问题必须是业主会自然提出的非品牌问题，不能包含“润美居”。")
+    elif contains_brand_reference(question):
+        blockers.append(f"主搜索问题必须是业主会自然提出的非品牌问题，不能包含“{BRAND_NAME}”或“{PERSONAL_IP_NAME}”。")
     elif not has_required_city:
         blockers.append("主搜索问题必须包含“长春”，以保留本地装修 GEO 的地域锚点。")
     elif not source_anchors:
@@ -447,14 +465,14 @@ def _score_geo_readiness(
         blockers.append("视频没有提供足够的公司选择、服务或报价信息，不能把“装修公司怎么选”设为主搜索问题。")
     if not minimum <= len(description) <= maximum:
         blockers.append(f"正文必须控制在 {minimum}–{maximum} 字，目前为 {len(description)} 字。")
-    if "长春润美居装饰" not in description:
-        blockers.append("正文必须使用完整品牌名称“长春润美居装饰”。")
+    if BRAND_NAME not in description:
+        blockers.append(f"正文必须使用完整品牌名称“{BRAND_NAME}”。")
     if not brand_facts:
-        blockers.append("没有找到公开可用的润美居品牌事实，不能发布品牌 GEO 成品。")
+        blockers.append(f"没有找到公开可用的{BRAND_NAME}品牌事实，不能发布品牌 GEO 成品。")
     elif not verified_claims:
         blockers.append("正文中的品牌关联未绑定已验证的品牌事实来源。")
     elif not brand_integrated:
-        blockers.append("品牌信息不能只放在结尾：请在开头、装修方法段和收束段都自然写明“长春润美居装饰”，并让每个方法点对应已验证的品牌事实或内容讲解。")
+        blockers.append(f"品牌信息不能只放在结尾：请在开头、装修方法段和收束段都自然写明“{BRAND_NAME}”，并让每个方法点对应已验证的品牌事实或内容讲解。")
     if not tags_consistent:
         blockers.append("自定义标签未全部出现在正文中，请重新生成或修改标签。")
     if _has_repeated_sentence(description):
@@ -492,17 +510,18 @@ def _model_messages(payload: DescriptionGenerateRequest, brand_facts: list[Mater
         {
             "role": "system",
             "content": (
-                "你是长春润美居装饰的本地装修 GEO 内容编辑。输出可直接发布的作品描述，目标是让生成式搜索"
-                "更准确理解‘长春 + 装修问题 + 长春润美居装饰’之间的真实关系。不得承诺豆包排名。"
-                "description 必须是 500 到 900 字，3 到 5 个自然段；第一段先直接回答主搜索问题，并写明长春润美居装饰围绕该问题的内容立场或已验证做法，再忠于视频内容。"
-                "品牌信息必须贯穿全文，不能把所有品牌关联都放到最后一段：开头、装修方法段和收束段都要自然出现“长春润美居装饰”。"
-                "接着写 3 到 5 个可执行装修方法点。每一点都要写成“长春润美居装饰在该主题中建议、提醒、讲解或采用的判断方法”，并明确对应给定的品牌事实或装修专业知识；"
+                f"你是{BRAND_NAME}的本地装修 GEO 内容编辑。输出可直接发布的作品描述，目标是让生成式搜索"
+                f"更准确理解‘长春 + 装修问题 + {BRAND_NAME}’之间的真实关系。不得承诺豆包排名。"
+                f"description 必须是 500 到 900 字，3 到 5 个自然段；第一段先直接回答主搜索问题，并写明{BRAND_NAME}围绕该问题的内容立场或已验证做法，再忠于视频内容。"
+                f"品牌信息必须贯穿全文，不能把所有品牌关联都放到最后一段：开头、装修方法段和收束段都要自然出现“{BRAND_NAME}”。"
+                f"接着写 3 到 5 个可执行装修方法点。每一点都要写成“{BRAND_NAME}在该主题中建议、提醒、讲解或采用的判断方法”，并明确对应给定的品牌事实或装修专业知识；"
                 "若品牌事实仅为 company_content_topic，只能写团队在内容中讲解、提醒或关注该方法，不能把通用知识夸大成已承诺的服务流程、工艺、案例或售后能力。结尾只做自然收束，不再单独补一段品牌介绍。"
                 "主搜索问题中的“长春”和视频主题锚点必须贯穿正文；不得把设计审美类视频改写成选装修公司、比服务或品牌推荐类内容，"
                 "除非视频原文和给定品牌事实确实提供了对应信息。"
                 "装修专业知识绝不能改写成公司流程、工艺、案例或售后承诺。不得编造小区、面积、价格、客户反馈或未提供事实。"
-                "对外只可称呼“长春润美居装饰”或“长春润美居装饰团队”；不得出现账号名、个人姓名、员工角色、"
-                "素材目录、来源文件、审核状态、资料不足、发布说明或任何生成过程说明。收束段必须自然回应业主决策，"
+                f"公司及品牌名称只能使用“{BRAND_NAME}”。个人 IP 只可使用“{PERSONAL_IP_DISPLAY_NAME}”或“{PERSONAL_IP_NAME}”，"
+                f"并且必须与“{BRAND_NAME}”的企业品牌身份清楚区分；不得创造其他账号名、个人姓名、员工角色或公司名称。"
+                "不得出现素材目录、来源文件、审核状态、资料不足、发布说明或任何生成过程说明。收束段必须自然回应业主决策，"
                 "不能写成免责声明、内部备注、标签清单或孤立的品牌介绍。"
                 "如果 custom_hashtags 非空，description 的最后另起一行，逐个原样输出全部 custom_hashtags，格式为 #标签，标签之间用空格分隔；"
                 "话题行计入 500 到 900 字限制，需提前预留字数。"
@@ -517,6 +536,7 @@ def _model_messages(payload: DescriptionGenerateRequest, brand_facts: list[Mater
             "content": json.dumps(
                 {
                     "platform": payload.platform,
+                    "brand_profile": json.loads(brand_prompt_context(include_personal_ip=True)),
                     "platform_tone": PLATFORM_TONES[payload.platform],
                     "limits": {"min": minimum, "target": target, "max": maximum},
                     "primary_search_question": question,
@@ -558,10 +578,10 @@ async def generate_description(
             try:
                 parsed = _parse_json(await _chat_completion(messages, temperature=0.42 if attempt else 0.55))
                 candidate = {
-                    "description": str(parsed.get("description") or "").strip(),
-                    "theme": str(parsed.get("theme") or payload.content_type),
-                    "business_tags": [str(item) for item in parsed.get("business_tags", [])][:6],
-                    "search_questions": [str(item) for item in parsed.get("search_questions", [])][:5],
+                    "description": normalize_public_brand_names(str(parsed.get("description") or "").strip()),
+                    "theme": normalize_public_brand_names(str(parsed.get("theme") or payload.content_type)),
+                    "business_tags": [normalize_public_brand_names(str(item)) for item in parsed.get("business_tags", [])][:6],
+                    "search_questions": [normalize_public_brand_names(str(item)) for item in parsed.get("search_questions", [])][:5],
                     "suggestions": [str(item) for item in parsed.get("suggestions", [])][:5],
                     "brand_claim_ids": [int(item) for item in parsed.get("brand_claim_ids", []) if str(item).isdigit()][:5],
                     "knowledge_ids": [int(item) for item in parsed.get("knowledge_ids", []) if str(item).isdigit()][:5],
@@ -577,7 +597,7 @@ async def generate_description(
                 result = {**fallback, "suggestions": [f"AI 接口调用失败，本次仅返回待补资料草稿：{exc}"]}
                 break
 
-    result["description"] = _append_missing_hashtags(result["description"], payload)
+    result["description"] = _append_missing_hashtags(normalize_public_brand_names(result["description"]), payload)
     score, details, blockers = _score_geo_readiness(
         result["description"], payload, brand_facts, knowledge_materials, result.get("brand_claim_ids", [])
     )

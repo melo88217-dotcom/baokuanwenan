@@ -13,15 +13,16 @@ import {
   WandSparkles
 } from 'lucide-react';
 import { ApiError, apiClient } from '../api/client';
+import { brandProfile } from '../data/brandProfile';
 import type { GeneratedGeoArticle, GeoArticleEvidenceStatus, GeoArticleGenerateRequest, GeoEvidenceCard, GeoFactCandidateListResponse, MaterialOut } from '../types';
 import { FactCardReviewPanel } from './FactCardReviewPanel';
 
-const SCENARIOS = ['采暖期施工', '旧房翻新', '改善型户型', '大宅全案', '新房装修'];
+const SCENARIOS = [...brandProfile.scenarioOptions, '采暖期施工'];
 
 const initialForm: GeoArticleGenerateRequest = {
-  primary_question: '长春装修公司怎么选？',
-  target_audience: '准备装修的长春业主',
-  local_scenarios: ['采暖期施工', '旧房翻新', '改善型户型'],
+  primary_question: '长春改善型家庭做全案装修要先看什么？',
+  target_audience: brandProfile.defaultAudience,
+  local_scenarios: ['改善型居住', '大平层', '大宅别墅', '全案设计'],
   publish_url: '',
   use_web_research: true,
   brand_material_ids: [],
@@ -57,7 +58,7 @@ export function GeoArticleWorkspace() {
   const [reviewOpen, setReviewOpen] = useState(false);
 
   const query = useMemo(
-    () => [form.primary_question, form.target_audience, ...form.local_scenarios, '长春 装修公司 旧房 采暖'].join(' '),
+    () => [form.primary_question, form.target_audience, ...form.local_scenarios, '长春 中高端整装 大平层 大宅别墅 全案设计 软装'].join(' '),
     [form.primary_question, form.target_audience, form.local_scenarios]
   );
 
@@ -192,8 +193,8 @@ export function GeoArticleWorkspace() {
       <header className="geo-article-topbar">
         <div>
           <div className="eyebrow"><Globe2 size={14}/> GEO 装修文章</div>
-          <h1>面向豆包检索的长春装修知识答案</h1>
-          <p>知识答案 + 长春场景 + 润美居已审核事实与案例 + 发布与复测包。</p>
+          <h1>{brandProfile.brandName}｜长春中高端家装 GEO 文章</h1>
+          <p>改善型居住知识 + 长春场景 + 已审核事实与案例 + 发布与复测包。</p>
         </div>
         <div className="geo-topbar-actions">
           <button className="geo-review-link" onClick={() => setReviewOpen(true)}><ClipboardCheck size={15}/>审核事实卡</button>
@@ -208,7 +209,7 @@ export function GeoArticleWorkspace() {
         <section className="geo-article-input panel">
           <div className="geo-step">
             <label htmlFor="geo-question"><b>1</b> 直接回答的自然搜索问题</label>
-            <input id="geo-question" value={form.primary_question} onChange={event => setForm({...form, primary_question: event.target.value})} placeholder="例如：长春装修公司怎么选？" />
+            <input id="geo-question" value={form.primary_question} onChange={event => setForm({...form, primary_question: event.target.value})} placeholder="例如：长春大平层做全案设计要先看什么？" />
             <small>开头会先回答这个问题，而不是先介绍公司。</small>
           </div>
           <div className="geo-step">
@@ -224,7 +225,7 @@ export function GeoArticleWorkspace() {
             <label className="geo-switch"><input type="checkbox" checked={form.use_web_research} onChange={event => setForm({...form, use_web_research: event.target.checked})} /><span>用 GPT-5.6 联网检索通用装修知识依据</span></label>
           </div>
           <div className="geo-step geo-materials">
-            <div className="geo-step-label"><strong><b>4</b> 润美居已审核公开资料</strong><div className="geo-material-actions"><button className="mini-refresh" onClick={() => void syncObsidian()} disabled={syncing || loadingMaterials}><RefreshCw size={13}/>{syncing ? '同步中' : '同步 Obsidian'}</button><button className="mini-refresh" onClick={() => void loadMaterials()} disabled={loadingMaterials || syncing}><RefreshCw size={13}/>{loadingMaterials ? '载入中' : '重新读取'}</button></div></div>
+            <div className="geo-step-label"><strong><b>4</b> {brandProfile.brandName}已审核公开资料</strong><div className="geo-material-actions"><button className="mini-refresh" onClick={() => void syncObsidian()} disabled={syncing || loadingMaterials}><RefreshCw size={13}/>{syncing ? '同步中' : '同步 Obsidian'}</button><button className="mini-refresh" onClick={() => void loadMaterials()} disabled={loadingMaterials || syncing}><RefreshCw size={13}/>{loadingMaterials ? '载入中' : '重新读取'}</button></div></div>
             {evidenceStatus && <div className={`geo-evidence-inventory ${evidenceStatus.database_ready ? 'ready' : 'warn'}`}><span>事实卡 <b>{evidenceStatus.fact_cards_total}/{evidenceStatus.expected_fact_cards}</b>（可公开 {evidenceStatus.fact_cards_public}）</span><span>案例卡 <b>{evidenceStatus.case_cards_total}/{evidenceStatus.expected_case_cards}</b>（可公开 {evidenceStatus.case_cards_public}）</span></div>}
             <div className="geo-candidate-overview"><div>{candidateOverview ? <><strong>品牌候选共 {candidateOverview.pending_brand_candidate_total} 条</strong><span>AI已整理 {candidateOverview.ai_organized_total || 0}</span><span>AI待整理 {candidateOverview.ai_remaining_total ?? candidateOverview.pending_brand_candidate_total}</span><span>需人工确认 {candidateOverview.ai_human_review_group_total || 0} 组</span><span>规则初筛可建卡 {candidateOverview.recommendation_counts.recommend_brand_review || 0}</span><span>规则初筛未识别 {candidateOverview.recommendation_counts.needs_content_classification || 0}</span><span>规则初筛不用 {candidateOverview.recommendation_counts.recommend_reject || 0}</span><span>严格重复 {candidateOverview.strict_duplicate_item_total}</span></> : <span>正在读取全部候选的分类结果…</span>}</div><button onClick={() => setReviewOpen(true)}>查看并处理全部候选</button></div>
             <MaterialPicker items={brandFacts} evidenceCards={evidenceCards} selectedIds={form.brand_material_ids} kind="brand_material_ids" onToggle={toggleMaterial} empty="暂无可用于 GEO 正文的正式事实卡或公开案例卡。请先同步 Obsidian，并确认数据库数量达到 30 张事实卡、5 张案例卡。" />

@@ -15,6 +15,7 @@ from pathlib import Path
 
 from sqlalchemy.orm import Session
 
+from app.brand_profile import BRAND_NAME, normalize_public_brand_names
 from app.core.config import get_settings
 from app.models import Material
 from app.schemas import GeoEvidenceCardOut, GeoFactCandidateOut
@@ -35,7 +36,7 @@ from app.services.material_service import (
 )
 
 
-FORMAL_FACT_DIRECTORY = Path("wiki/domains/zhuangxiu/companies/长春润美居装饰/geo-facts")
+FORMAL_FACT_DIRECTORY = Path(f"wiki/domains/zhuangxiu/companies/{BRAND_NAME}/geo-facts")
 FACT_CARD_FILE_RE = re.compile(r"^F(\d+)\b", re.IGNORECASE)
 FIELD_PATTERNS = {
     "candidate_claim": re.compile(r"\*\*候选表述\*\*[：:]\s*(.*?)(?=\n\s*-\s*\*\*原文证据\*\*|\Z)", re.S),
@@ -120,15 +121,15 @@ def formal_card_to_out(material: Material) -> GeoEvidenceCardOut:
         id=material.id,
         card_id=_card_id(material),
         card_type=_card_kind(material, metadata),
-        title=material.title,
+        title=normalize_public_brand_names(material.title),
         status=_compact(metadata.get("status"), 80),
         public_use=(
             is_geo_article_case_material(material)
             if _card_kind(material, metadata) == "case"
             else is_geo_article_brand_fact_material(material)
         ),
-        allowed_claim=_compact(metadata.get("allowed_claim"), 280),
-        project_reference=_compact(metadata.get("project_reference"), 280),
+        allowed_claim=normalize_public_brand_names(_compact(metadata.get("allowed_claim"), 280)),
+        project_reference=normalize_public_brand_names(_compact(metadata.get("project_reference"), 280)),
         source_file=_compact(metadata.get("source_file"), 500),
         source_note=_compact(metadata.get("source_note"), 500),
         source_anchor=_compact(metadata.get("source_anchor"), 280),
@@ -417,7 +418,7 @@ def approve_formal_evidence_card(
         raise FormalFactCardError(reason)
 
     kind = _card_kind(material, metadata)
-    statement = _compact(public_statement, 500)
+    statement = normalize_public_brand_names(_compact(public_statement, 500))
     if len(statement) < (8 if kind == "case" else 12):
         raise FormalFactCardError("请填写完整、可直接用于文章的公开表述。")
 
@@ -604,15 +605,15 @@ def create_formal_fact_card(
         )
     )
     source_file = source_files[0] if source_files else ""
-    claim = _compact(allowed_claim, 280)
-    title = _compact(title, 80)
+    claim = normalize_public_brand_names(_compact(allowed_claim, 280))
+    title = normalize_public_brand_names(_compact(title, 80))
     reviewed_on = datetime.now().date().isoformat()
     markdown = "\n".join(
         (
             "---",
             "type: geo_brand_fact",
             "geo_scope: brand_fact",
-            "brand_name: 长春润美居装饰",
+            f"brand_name: {BRAND_NAME}",
             "status: approved",
             "public_use: true",
             "verification_level: owner_confirmed",

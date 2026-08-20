@@ -11,6 +11,7 @@ from pathlib import Path
 from sqlalchemy import func, literal, or_
 from sqlalchemy.orm import Session, selectinload
 
+from app.brand_profile import BRAND_NAME, BRAND_SOURCE_TERMS
 from app.core.config import MaterialSource, get_settings
 from app.models import Material, MaterialChunk
 from app.schemas import MaterialOut, SyncResult
@@ -23,10 +24,10 @@ QUERY_SPLIT_RE = re.compile(r"[\s,，、;；。！？!?:：|/]+")
 TAG_SPACE_RE = re.compile(r"\s+")
 DIRECTORY_INDEX_SLUGS = frozenset({"tools", "sources", "questions", "people"})
 DIRECTORY_INDEX_FILENAMES = frozenset({"index.md", "_index.md"})
-RUNMEIJU_BRAND_TERMS = ("长春润美居装饰", "润美居装饰", "润美居")
+RUNMEIJU_BRAND_TERMS = BRAND_SOURCE_TERMS
 OWNED_RUNMEIJU_SOURCE_PREFIX = "raw/videos/zhuangxiu/"
-OWNED_RUNMEIJU_BRAND_NAME = "长春润美居装饰"
-OWNED_RUNMEIJU_DISPLAY_NAME = "长春润美居装饰团队"
+OWNED_RUNMEIJU_BRAND_NAME = BRAND_NAME
+OWNED_RUNMEIJU_DISPLAY_NAME = BRAND_NAME
 OWNED_RUNMEIJU_DIRECTORY_RULE = "owner_confirmed_zhuangxiu_directory_company_source_v1"
 GEO_SCOPE_TAG = "geo_scope:"
 PUBLIC_USE_TAG = "public_use:"
@@ -53,6 +54,11 @@ AI_ORGANIZATION_METADATA_KEYS = (
     "formal_card_group_representative_id",
 )
 BRAND_CANDIDATE_QUERY_EXPANSIONS = {
+    "中高端整装": ("中高端", "整装", "改善型", "品质", "全案"),
+    "全案设计": ("全案", "设计", "施工", "落地", "软装"),
+    "大平层设计": ("大平层", "大户型", "空间", "动线", "收纳"),
+    "大宅别墅": ("大宅", "别墅", "全案", "设计", "施工"),
+    "软装设计": ("软装", "家具", "灯具", "窗帘", "搭配"),
     "装修设计": ("设计", "空间", "布局", "动线", "功能"),
     "装修避坑": ("施工", "验收", "工地", "质量", "返工", "增项"),
     "真实工地": ("工地", "施工", "现场", "验收", "交付"),
@@ -1367,7 +1373,7 @@ def search_brand_candidate_materials(db: Session, query: str, limit: int = 5) ->
             MaterialMatch(
                 material,
                 _normalize_relevance_score(raw_score),
-                f"品牌候选：{reason or '来自润美居短视频知识'}",
+                f"品牌候选：{reason or f'来自{BRAND_NAME}短视频知识'}",
             )
         )
 

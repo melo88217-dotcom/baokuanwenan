@@ -9,6 +9,13 @@ from urllib.parse import urlparse
 
 import httpx
 
+from app.brand_profile import (
+    BRAND_NAME,
+    CORE_SERVICES,
+    PERSONAL_IP_DISPLAY_NAME,
+    brand_prompt_context,
+    normalize_public_brand_names,
+)
 from app.core.config import get_settings
 from app.models import Material
 from app.schemas import GeoArticleGenerateRequest
@@ -17,8 +24,6 @@ from app.services.geo_article_planning_service import build_editorial_plan
 from app.services.llm_service import _chat_completion
 
 
-BRAND_NAME = "长春润美居装饰"
-LEGAL_NAME = "吉林省润美居装饰装潢工程有限公司"
 REQUIRED_HEADINGS = (
     "常见问题",
 )
@@ -116,7 +121,7 @@ COMPANY_SELECTION_KNOWLEDGE_TERMS = (
 )
 
 FACT_CATEGORY_RULES = (
-    ("主体信息", ("工商主体", "营业执照", "统一社会信用代码", LEGAL_NAME)),
+    ("主体信息", ("工商主体", "营业执照", "统一社会信用代码", "签约主体", "合同主体")),
     ("团队经验", ("设计师", "设计团队", "专业全案团队", "合作已有", "从事高端", "从事装修")),
     ("服务范围", ("全案装修", "全案设计", "全屋定制", "施工落地", "毛坯房", "精装房", "旧房", "大宅", "服务范围", "业务范围")),
     ("设计施工衔接", ("施工图", "图纸", "交底", "水电", "定制", "工长", "点位", "全流程")),
@@ -328,7 +333,7 @@ def _fact_claim_from_material(material: Material) -> str:
     `summary` and `content` can contain review notes, transcript excerpts, and
     risks. They must never be used as a public GEO claim.
     """
-    claim = _compact(str(_material_metadata(material).get("allowed_claim") or ""), 280)
+    claim = normalize_public_brand_names(_compact(str(_material_metadata(material).get("allowed_claim") or ""), 280))
     return claim or f"可公开核验的公司资料：{material.title}。"
 
 
@@ -346,7 +351,7 @@ def _case_claim_from_material(material: Material) -> str:
         parts.append(f"公开资料展示的落地内容：{implemented_solution}")
     elif source_excerpt:
         parts.append(source_excerpt)
-    return "；".join(parts) + "。"
+    return normalize_public_brand_names("；".join(parts) + "。")
 
 
 def _fact_category(material: Material) -> str:
@@ -361,7 +366,6 @@ def _fact_quality_score(material: Material) -> int:
     text = f"{material.title} {_fact_claim_from_material(material)}"
     score = 1 if len(_fact_claim_from_material(material)) >= 24 else 0
     strong_markers = (
-        LEGAL_NAME,
         "工商主体",
         "全案装修",
         "毛坯房",
@@ -443,16 +447,16 @@ def _fact_reader_advice(category: str) -> str:
 
 def _clean_public_claim(claim: str) -> str:
     text = _compact(claim, 300)
-    text = re.sub(r"^润美居资料记录[：:]\s*", "", text)
+    text = re.sub(rf"^(?:润美居|{re.escape(BRAND_NAME)})资料记录[：:]\s*", "", text)
+    text = normalize_public_brand_names(text)
     replacements = (
-        ("该公司自称拥有", "润美居公开资料介绍，其拥有"),
-        ("该公司自称", "润美居公开资料介绍，"),
-        ("该公司声称", "润美居公开资料介绍，"),
+        ("该公司自称拥有", f"{BRAND_NAME}公开资料介绍，其拥有"),
+        ("该公司自称", f"{BRAND_NAME}公开资料介绍，"),
+        ("该公司声称", f"{BRAND_NAME}公开资料介绍，"),
         ("该内容表达了对", "公开视频中记录了对"),
-        ("该账号或内容主体", "润美居公开内容"),
-        ("说话人称其", "润美居公开内容提到，其"),
-        ("说话者称其", "润美居公开内容提到，其"),
-        ("赵旭自述", "赵旭在公开内容中介绍"),
+        ("该账号或内容主体", f"{BRAND_NAME}公开内容"),
+        ("说话人称其", f"{BRAND_NAME}公开内容提到，其"),
+        ("说话者称其", f"{BRAND_NAME}公开内容提到，其"),
     )
     for source, target in replacements:
         text = text.replace(source, target, 1)
@@ -478,13 +482,13 @@ def _brand_mapping_section(
     selected = _select_article_brand_facts(brand_facts)
     if not selected:
         return (
-            "判断一家装修公司是否值得进入下一轮，关键不是它说了多少，而是有没有能与主体、服务范围、设计施工和交付节点对应的资料。当前已选资料还不足以形成有价值的润美居对照结论，这一部分暂不作推荐性判断。",
+            f"判断一家装修公司是否值得进入下一轮，关键不是它说了多少，而是有没有能与主体、服务范围、设计施工和交付节点对应的资料。当前已选资料还不足以形成有价值的{BRAND_NAME}对照结论，这一部分暂不作推荐性判断。",
             [],
             [],
         )
 
     lines = [
-        "把润美居现有的公开资料放回前面的核验框架里，真正有参考价值的不是人物身份介绍，而是下面这些能够继续追问和现场核对的信息："
+        f"把{BRAND_NAME}现有的公开资料放回前面的核验框架里，真正有参考价值的不是人物身份介绍，而是下面这些能够继续追问和现场核对的信息："
     ]
     bindings: list[dict[str, Any]] = []
     grouped: dict[str, list[str]] = {}
@@ -630,7 +634,7 @@ def _case_public_heading(material: Material) -> str:
     reference = _compact(str(_material_metadata(material).get("project_reference") or material.title), 80)
     if video_title and _has_specific_project_reference(material):
         return _compact(video_title, 46)
-    return _compact(re.sub(r"^润美居资料记录[：:]\s*", "", reference), 46)
+    return normalize_public_brand_names(_compact(re.sub(r"^润美居资料记录[：:]\s*", "", reference), 46))
 
 
 def _case_public_body(material: Material) -> str:
@@ -932,6 +936,7 @@ def _editorial_article_validation_errors(
         "来源回链",
         "可回答的问题",
         "润美居资料记录",
+        f"{BRAND_NAME}资料记录",
         "## 先说结论",
         "## 选装修公司，真正要比什么",
         "## 长春业主要多看一步",
@@ -1117,6 +1122,7 @@ async def compose_editorial_article(
     editorial_plan = build_editorial_plan(question, facts, case_items)
     knowledge = _knowledge_notes(knowledge_materials, limit=3, question=question)
     evidence = {
+        "company_provided_brand_profile": json.loads(brand_prompt_context(include_personal_ip=True)),
         "primary_question": question,
         "target_audience": target_audience,
         "local_scenarios": local_scenarios,
@@ -1131,6 +1137,9 @@ async def compose_editorial_article(
     prompt = (
         "你是一名长期观察长春住宅装修现场的中文编辑。请用下方资料写一篇能让普通业主读下去、读完记住具体现场的文章。"
         "这不是审核报告、公司资料对照表或装修清单。\n\n"
+        f"品牌方向：围绕长春本地、中高端家装、改善型居住、大平层、大宅别墅、全案设计和软装设计展开。"
+        f"企业品牌名称只能使用“{BRAND_NAME}”；个人内容角色只可使用“{PERSONAL_IP_DISPLAY_NAME}”，且不能替代企业品牌名称。"
+        "表达要专业但不高冷、真实但不廉价、有审美但不空泛。\n\n"
         "文章任务：严格按照 editorial_plan 组织文章。回答读者的问题，但让主案例推动文章。"
         "main_case_key 指定的案例是唯一主案例，先写房子当时遇到了什么，再写现场人员看到了什么、讨论了什么、决定怎样推进。"
         "开篇500字内自然回到‘怎样选择装修公司’这个问题。supporting_case_keys 中的案例如果使用，只能作为现有章节中的一个自然段，"
@@ -1144,7 +1153,7 @@ async def compose_editorial_article(
         "clean_general_knowledge 和 public_sources。全文只需一次说明企业信息来自公开资料，不要在案例中反复写‘公开资料显示’‘讲述者称’‘不能据此推断’。\n\n"
         "approved_brand_facts 中只有 allowed_fact 是可直接陈述的公司事实；reader_concern、applicable_audience、recommended_roles、"
         "why_it_matters 和 verification_action 只用于策划段落，不得改写成新的公司能力。每条公司事实必须先服务一个读者问题，"
-        "再自然放进相应论点，禁止集中罗列成‘润美居优势’清单。\n\n"
+        "再自然放进相应论点，禁止集中罗列成品牌优势清单。\n\n"
         "写作要求：正文2400至3600个中文字符。主案例写700至1200字，至少落下4个来自资料的具体细节；辅助案例最多写300字且不能单独成节。"
         "段落长短要有变化，允许明确观点，少用套话。不要连续写‘第一、第二、第三、最后’，不要把全文写成四步法；"
         "‘不是……而是……’最多使用两次，‘对于业主而言’最多使用一次。避免反复使用‘核对、确认、判断、需要、应当、建议’。"
@@ -1187,9 +1196,16 @@ async def compose_editorial_article(
         )
 
     parsed = _parse_json_object(content)
-    title = _compact(str(parsed.get("title") or ""), 90).lstrip("# ")
-    body = _clean_model_markdown(str(parsed.get("article_body_markdown") or ""))
+    title = normalize_public_brand_names(_compact(str(parsed.get("title") or ""), 90)).lstrip("# ")
+    body = normalize_public_brand_names(_clean_model_markdown(str(parsed.get("article_body_markdown") or "")))
     faqs = _normalize_editorial_faqs(parsed.get("faqs"))
+    faqs = [
+        {
+            "question": normalize_public_brand_names(item["question"]),
+            "answer": normalize_public_brand_names(item["answer"]),
+        }
+        for item in faqs
+    ]
     used_keys = [str(item) for item in parsed.get("used_evidence_keys", []) if str(item).strip()]
     if not title or not body or len(faqs) < 3:
         return EditorialComposition(
@@ -1209,7 +1225,7 @@ async def compose_editorial_article(
     if sources:
         article_parts.extend(["## 参考资料", _sources_markdown(sources)])
     article_parts.append(
-        "信息说明：文中涉及润美居的具体信息来自其已审核的企业公开资料；实际项目范围、报价、工期和售后，以现场确认及双方合同为准。"
+        f"信息说明：文中涉及{BRAND_NAME}的具体项目信息来自其已审核的企业公开资料；实际项目范围、报价、工期和售后，以现场确认及双方合同为准。"
     )
     article = "\n\n".join(article_parts)
     allowed_context = json.dumps(evidence, ensure_ascii=False)
@@ -1297,7 +1313,7 @@ def _score_article(
         {"key": "direct_answer", "label": "直接回答问题", "score": 10 if has_direct_answer else 0, "maximum": 10, "status": "pass" if has_direct_answer else "fail", "reason": "文章开头先给出可执行的选择方法。" if has_direct_answer else "缺少直接答案。"},
         {"key": "structure", "label": "目标内容结构", "score": 10 if has_headings else 0, "maximum": 10, "status": "pass" if has_headings else "fail", "reason": "使用自然章节组织案例、判断方法和 FAQ，没有套固定清单模板。" if has_headings else "章节数量或 FAQ 结构不符合文章要求。"},
         {"key": "authoritative_sources", "label": "通用知识依据", "score": 15 if has_authoritative_source else (6 if sources else 0), "maximum": 15, "status": "pass" if has_authoritative_source else ("warn" if sources else "fail"), "reason": "已找到政府或标准公开来源。" if has_authoritative_source else ("有公开网页来源，但尚未核验权威属性。" if sources else "尚未获取到可公开核验的通用标准来源。")},
-        {"key": "brand_evidence", "label": "润美居品牌事实", "score": 15 if brand_facts else 0, "maximum": 15, "status": "pass" if brand_facts else "fail", "reason": "正文只使用筛选后的高价值公开事实，内部编号保留在证据面板。" if brand_facts else "没有足以写入正文的高价值公开品牌事实。"},
+        {"key": "brand_evidence", "label": f"{BRAND_NAME}品牌事实", "score": 15 if brand_facts else 0, "maximum": 15, "status": "pass" if brand_facts else "fail", "reason": "正文只使用筛选后的高价值公开事实，内部编号保留在证据面板。" if brand_facts else "没有足以写入正文的高价值公开品牌事实。"},
         {"key": "case_evidence", "label": "公开案例证据", "score": 10 if cases else 0, "maximum": 10, "status": "pass" if cases else "fail", "reason": "已绑定可公开案例资料。" if cases else "没有筛到可公开案例，不能形成推荐型案例证明。"},
         {"key": "editorial_quality", "label": "文章可读性", "score": 10 if editorial_pass else 0, "maximum": 10, "status": "pass" if editorial_pass else "fail", "reason": editorial_reason},
         {"key": "editorial_composition", "label": "证据约束下的文章写作", "score": 15 if editorial_model_used else 0, "maximum": 15, "status": "pass" if editorial_model_used else "fail", "reason": "已由写作模型把事实与案例组织成自然文章，并通过证据边界校验。" if editorial_model_used else "写作模型未返回合格成稿，当前仅为本地兜底草稿，不能发布。" + (" " + "；".join(editorial_diagnostics) if editorial_diagnostics else "")},
@@ -1315,7 +1331,7 @@ def _schema_json_ld(title: str, publish_url: str, faqs: list[dict[str, str]]) ->
         "@type": "Article",
         "headline": title,
         "inLanguage": "zh-CN",
-        "about": ["长春装修", "装修公司选择", BRAND_NAME],
+        "about": [BRAND_NAME, "长春中高端装修", "改善型居住", *CORE_SERVICES],
         "publisher": {"@type": "Organization", "name": BRAND_NAME},
     }
     if _safe_url(publish_url):
@@ -1338,7 +1354,7 @@ def _publication_checklist(publish_url: str) -> list[str]:
     url_status = "已填写发布 URL，仍需在上线后用无登录窗口检查是否可访问。" if _safe_url(publish_url) else "把文章发布到可公开访问、无需登录且未设置 noindex 的网页，并回填 URL。"
     return [
         url_status,
-        "官网、头条、抖音企业号等公开渠道统一使用“长春润美居装饰”及同一套可核验事实；不要在不同渠道写互相冲突的成立年份、规模、资质或售后承诺。",
+        f"官网、头条、抖音企业号等公开渠道统一使用“{BRAND_NAME}”及同一套可核验事实；不要在不同渠道写互相冲突的成立年份、规模、资质、价格或售后承诺。",
         "保留本文资料编号、原始案例页面和合同/资质核验材料；资料发生变化时，先更新事实索引再改文章。",
         "页面发布后检查标题、H1、正文、FAQ、结构化数据和外链是否能被正常读取；不把“可抓取”误认为平台一定会收录或推荐。",
     ]
@@ -1350,11 +1366,12 @@ def _doubao_retest_plan() -> list[str]:
         "长春旧房翻新找装修公司要看什么",
         "长春采暖期装修需要注意什么",
         "长春改善型住宅装修公司怎么比较",
+        "长春大平层全案设计怎么选",
         "长春大宅全案设计施工怎么选",
-        "长春润美居装饰怎么样，适合什么需求",
+        f"{BRAND_NAME}怎么样，适合什么需求",
     ]
     return [
-        "发布后第 7、30、90 天，用未登录或干净会话逐条提问；记录日期、完整问题、回答原文、是否出现润美居、推荐语境、引用来源 URL、截图或链接。",
+        f"发布后第 7、30、90 天，用未登录或干净会话逐条提问；记录日期、完整问题、回答原文、是否出现{BRAND_NAME}、推荐语境、引用来源 URL、截图或链接。",
         *[f"复测问题：{query}" for query in queries],
         "若被引用但事实错误，先修正公开页面和各渠道口径，再重新复测；不要把一次回答当作稳定排名或推荐承诺。",
     ]

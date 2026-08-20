@@ -17,6 +17,7 @@ from pathlib import Path
 
 from sqlalchemy.orm import Session
 
+from app.brand_profile import BRAND_NAME, brand_prompt_context
 from app.core.config import get_settings
 from app.models import Material
 from app.services.brand_fact_triage_service import (
@@ -178,14 +179,14 @@ def _prompt_for_chunk(chunk: list[_CandidateInput], formal_context: str) -> list
         {
             "role": "system",
             "content": (
-                "你是长春装修公司GEO事实候选整理员。目标是把有原文依据的大多数有效内容整理为可正式引用的事实卡或案例卡草稿。"
+                f"你是{BRAND_NAME}的GEO事实候选整理员。目标是把有原文依据的大多数有效内容整理为可正式引用的事实卡或案例卡草稿。"
                 "必须严格依据候选原文，不得补造证据、授权、身份、数字、资质或项目归属。"
                 "对每个id只能选择一个decision："
                 "covered_existing=与现有正式卡含义相同；new_fact_draft=有直接证据的低风险公司服务事实；"
                 "case_draft=具体项目、现场记录、服务实例或案例；knowledge=完全不涉及公司行为的通用装修知识；"
                 "exclude=重复空话、纯未来预告、没有可引用信息的碎片；manual_sensitive=价格、质保、资质、统计、人员身份/授权、"
                 "合作背书、法律责任或其他必须人工核验的敏感内容。"
-                "来自润美居公司资料的主观观点、单次动作或主体略模糊内容，不要直接排除："
+                f"来自{BRAND_NAME}公司资料的主观观点、单次动作或主体略模糊内容，不要直接排除："
                 "可改写为‘视频中的发言者表示/资料记录了本次…’，分别归入new_fact_draft或case_draft。"
                 "new_fact_draft和case_draft都必须删除绝对化、效果承诺和无法证明的推广结论，只保留原文直接支持的最小事实。"
                 "只有确实没有任何可引用信息时才使用exclude。"
@@ -197,6 +198,7 @@ def _prompt_for_chunk(chunk: list[_CandidateInput], formal_context: str) -> list
             "content": (
                 "现有正式卡：\n"
                 f"{formal_context}\n\n"
+                f"品牌基础资料：{brand_prompt_context(include_personal_ip=True)}\n\n"
                 f"分组键优先使用这些精确主题：{AI_GROUP_TAXONOMY}。不同事实不要强行合并。\n"
                 "候选：\n"
                 f"{json.dumps(candidates, ensure_ascii=False)}\n\n"
@@ -273,7 +275,7 @@ def _evidence_fallback_result(candidate: _CandidateInput) -> dict[str, object]:
         candidate.triage.recommendation == "recommend_renovation_knowledge"
         or (FALLBACK_KNOWLEDGE_RE.search(claim) and not FALLBACK_COMPANY_ACTION_RE.search(claim))
     ):
-        decision, confidence, reason = "knowledge", 90, "属于通用装修知识，不写成润美居公司事实。"
+        decision, confidence, reason = "knowledge", 90, f"属于通用装修知识，不写成{BRAND_NAME}公司事实。"
     elif FALLBACK_CASE_RE.search(f"{claim} {Path(candidate.triage.source_file).stem}"):
         decision, confidence, reason = "case_draft", 86, "原文记录了具体项目、现场或单次服务动作，可按案例引用。"
     else:
@@ -282,8 +284,8 @@ def _evidence_fallback_result(candidate: _CandidateInput) -> dict[str, object]:
     title = _compact(candidate.material.title, 80) or f"候选资料{candidate.material.id}"
     if decision in {"new_fact_draft", "case_draft"}:
         public_claim = claim
-        if not re.match(r"^(?:润美居资料|视频|资料|出镜|发言|讲述|回访|该项目|本项目)", public_claim):
-            public_claim = f"润美居资料记录：{public_claim}"
+        if not re.match(rf"^(?:润美居资料|{re.escape(BRAND_NAME)}资料|视频|资料|出镜|发言|讲述|回访|该项目|本项目)", public_claim):
+            public_claim = f"{BRAND_NAME}资料记录：{public_claim}"
         public_claim = _compact(public_claim, 280)
     else:
         public_claim = claim

@@ -163,7 +163,7 @@ def test_owned_directory_rule_uses_one_company_label_and_splits_by_content() -> 
         refreshed = [db.get(Material, item.id) for item in (service_fact, general_knowledge)]
         assert all(item is not None for item in refreshed)
         assert all(json.loads(item.metadata_json)["brand_attribution"] == OWNED_BRAND_NAME for item in refreshed)
-        assert all(json.loads(item.metadata_json)["brand_display_name"] == "长春润美居装饰团队" for item in refreshed)
+        assert all(json.loads(item.metadata_json)["brand_display_name"] == "长春润美居装饰" for item in refreshed)
         assert all(json.loads(item.metadata_json)["review_status"] == "pending" for item in refreshed)
 
         recommendations = {

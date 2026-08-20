@@ -17,6 +17,7 @@ from datetime import datetime, timezone
 
 from sqlalchemy.orm import Session
 
+from app.brand_profile import BRAND_SOURCE_TERMS
 from app.models import Material
 from app.services.material_service import (
     DERIVED_GEO_SOURCE_KEY,
@@ -37,7 +38,7 @@ RISK_RE = re.compile(r"\*\*风险\*\*[：:]\s*(.*?)(?=\n\s*-\s*\*\*是否|\Z)", 
 SPACE_RE = re.compile(r"\s+")
 PUNCTUATION_RE = re.compile(r"[\s，,。.!！?？：:；;、‘’“”\"'`()（）\[\]【】<>《》\-—_]+")
 
-BRAND_TERMS = ("长春润美居装饰", "润美居装饰", "润美居")
+BRAND_TERMS = BRAND_SOURCE_TERMS
 OWNED_BRAND_NAME = OWNED_RUNMEIJU_BRAND_NAME
 OWNED_TEAM_DISPLAY_NAME = OWNED_RUNMEIJU_DISPLAY_NAME
 STRONG_COMPANY_SUBJECT_TERMS = ("我公司", "我们公司", "本公司", "我们团队", "咱们公司")
@@ -261,7 +262,7 @@ def _action_group(text: str) -> str:
 
 def _normalized_claim_key(claim: str, action_group: str) -> str:
     normalized = PUNCTUATION_RE.sub("", claim).lower()
-    normalized = normalized.replace("长春润美居装饰", "润美居").replace("润美居装饰", "润美居")
+    normalized = normalized.replace(OWNED_BRAND_NAME, "润美居").replace("润美居装饰", "润美居")
     digest = hashlib.sha256(f"{action_group}|{normalized}".encode("utf-8")).hexdigest()[:16]
     return f"{action_group}:{digest}"
 
@@ -336,14 +337,14 @@ def _triage_material(material: Material) -> BrandFactTriageItem:
         attribution_phrase = attribution_phrase or "公司目录来源"
         attribution_reason = (
             "该素材位于用户确认的 raw/videos/zhuangxiu 公司素材目录，"
-            "对外统一归属为长春润美居装饰团队。"
+            f"对外统一归属为{OWNED_BRAND_NAME}。"
             if attribution_rule == OWNED_RUNMEIJU_DIRECTORY_RULE
             else (
                 f"自有 zhuangxiu 视频来源中出现强主体词“{attribution_phrase}”，"
-                "已按用户确认规则归属到长春润美居装饰。"
+                f"已按用户确认规则归属到{OWNED_BRAND_NAME}。"
                 if attribution_rule == OWNED_SOURCE_ATTRIBUTION_RULE
                 else f"自有 zhuangxiu 视频来源中识别到“{attribution_phrase}”装修服务动作，"
-                "已按用户确认规则归属到长春润美居装饰。"
+                f"已按用户确认规则归属到{OWNED_BRAND_NAME}。"
             )
         )
         if action_group != "未识别动作":

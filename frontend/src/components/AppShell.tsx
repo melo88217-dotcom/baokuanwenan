@@ -8,6 +8,7 @@ import {
   fallbackMaterials,
   fallbackTopics
 } from '../data/demo';
+import { brandProfile } from '../data/brandProfile';
 import { getVisibleCopywritingMaterials } from '../utils/materialFilters';
 import type {
   ComposerState,
@@ -30,11 +31,11 @@ import { TaskComposer } from './TaskComposer';
 
 const defaultComposer: ComposerState = {
   platform: '小红书',
-  topic: 'AI到底能帮助人们做哪些工作',
+  topic: brandProfile.defaultTopic,
   wordCount: 450,
-  persona: '专业但说人话的新媒体内容作者',
-  tone: '年轻、犀利、种草、高转化',
-  forbiddenWords: '百分百, 必爆, 保证转化',
+  persona: brandProfile.defaultPersona,
+  tone: brandProfile.defaultTone,
+  forbiddenWords: brandProfile.defaultForbiddenWords.join(', '),
   frameworkMode: 'auto',
   frameworkId: null,
   seed: ''
@@ -442,8 +443,8 @@ export function AppShell() {
             <Zap size={20} />
           </div>
           <div>
-            <h1>爆款文案工作台</h1>
-            <p>通用选题 · Obsidian 素材驱动</p>
+            <h1>{brandProfile.brandName}内容工作台</h1>
+            <p>{brandProfile.personalIpDisplayName} · Obsidian 素材驱动</p>
           </div>
         </div>
 

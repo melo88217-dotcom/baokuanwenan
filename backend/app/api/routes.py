@@ -7,6 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
+from app.brand_profile import BRAND_NAME
 from app.db import get_db
 from app.models import FinishedPost, Generation, Material
 from app.schemas import (
@@ -534,7 +535,7 @@ def description_material_apply_company_source_rule(db: Session = Depends(get_db)
         db.rollback()
         raise
     return {
-        "rule": "raw/videos/zhuangxiu/** -> 长春润美居装饰团队",
+        "rule": f"raw/videos/zhuangxiu/** -> {BRAND_NAME}",
         "attribution_scanned": attribution.scanned,
         "attributed": attribution.attributed,
         "attribution_unchanged": attribution.unchanged,
